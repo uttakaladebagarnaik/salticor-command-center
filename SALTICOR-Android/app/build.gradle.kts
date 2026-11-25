@@ -46,6 +46,7 @@ dependencies {
     implementation("com.google.android.material:material:1.13.0")
     implementation("androidx.constraintlayout:constraintlayout:2.2.2")
     implementation("androidx.recyclerview:recyclerview:1.4.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
 
     // Lightweight async HTTP client for real-time threat telemetry
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
