@@ -56,6 +56,7 @@ from database import (  # noqa: E402
     list_triage_cases,
     load_demo_scam_reports,
     purge_baseline_archive,
+    purge_demo_records,
 )
 from pdf_generator import generate_triage_pdf  # noqa: E402
 
@@ -77,13 +78,9 @@ def _run_live_feed_sync(timeout_s: float = 5.0) -> dict[str, Any]:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    """Initialize a clean SQLite schema and sync live threat feeds safely."""
+    """Initialize a 100% clean SQLite schema with 0 demo scam_reports rows on startup."""
     STATIC_DIR.mkdir(parents=True, exist_ok=True)
     init_db()
-    try:
-        await run_in_threadpool(_run_live_feed_sync, 5.0)
-    except Exception as exc:
-        print(f"[SALTICOR-FEED] Startup live feed sync skipped: {exc}", flush=True)
     yield
 
 
@@ -851,17 +848,36 @@ def heatmap_endpoint(
 @app.post("/api/load-demo-data")
 @limiter.limit("2/minute")
 def load_demo_data_endpoint(request: Request) -> dict[str, Any]:
-    """Manually load the 65 sample district baseline records to simulate wide-area traffic."""
-    result = load_demo_scam_reports()
-    inserted = result["inserted_count"]
+    """Demo data seeding is disabled; SALTICOR shows 100% genuine live scans only."""
+    load_demo_scam_reports()
     return {
-        "status": "loaded" if inserted > 0 else "already_loaded",
-        "inserted_count": inserted,
-        "existing_demo_count": result["existing_demo_count"],
+        "status": "disabled",
+        "inserted_count": 0,
+        "existing_demo_count": 0,
+        "message": "Demo data seeding is disabled. SALTICOR displays genuine live scans only.",
+    }
+
+
+@app.post("/api/purge-demo")
+def purge_demo_endpoint(
+    all: bool = Query(
+        default=False,
+        description="Pass all=true to wipe all scam_reports; default clears only non-live/dummy records.",
+    ),
+) -> dict[str, Any]:
+    """1-click purge of old dummy/baseline records (or all records with all=true) returning clean counts."""
+    res = purge_demo_records(wipe_all=all)
+    return {
+        "status": "purged",
+        "wiped_all": all,
+        "purged_count": res["purged_count"],
+        "remaining_count": res["remaining_count"],
+        "live_count": res["live_count"],
+        "demo_remaining_count": res["demo_remaining_count"],
         "message": (
-            f"Loaded {inserted} sample baseline records onto the district grid."
-            if inserted > 0
-            else f"Sample data already loaded ({result['existing_demo_count']} records present)."
+            f"Wiped all {res['purged_count']} report(s) from scam_reports."
+            if all
+            else f"Cleared {res['purged_count']} dummy/demo record(s). {res['live_count']} live scan(s) active."
         ),
     }
 

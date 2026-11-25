@@ -1056,15 +1056,6 @@
           </button>
 
           <button
-            id="loadDemoDataBtn"
-            type="button"
-            onclick="loadDemoData()"
-            class="px-3.5 py-2 rounded-xl text-xs font-mono font-bold bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 border border-slate-600/60 transition cursor-pointer flex items-center justify-center gap-1.5"
-          >
-            <span id="loadDemoDataLabel">&#128202; Load Sample Data</span>
-          </button>
-
-          <button
             id="generateAdvisoryBtn"
             type="button"
             onclick="generateDistrictAdvisory()"
@@ -1146,6 +1137,7 @@
                 <button type="button" onclick="setHeatmapFilter('SUSPICIOUS')" id="filterBtn-SUSPICIOUS" class="hm-filter px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-[#0B0E14] text-ambercore border border-slate-700 cursor-pointer">SUSPICIOUS</button>
                 <button type="button" onclick="setHeatmapFilter('SAFE')" id="filterBtn-SAFE" class="hm-filter px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-[#0B0E14] text-emeraldcore border border-slate-700 cursor-pointer">SAFE</button>
                 <button type="button" onclick="refreshHeatmapData()" class="px-2.5 py-1 rounded-lg text-[11px] font-mono bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer">Sync</button>
+                <button type="button" id="clearDemoBtn" onclick="clearDemoData()" class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-crimsoncore/20 hover:bg-crimsoncore/30 text-rose-300 border border-crimsoncore/50 transition cursor-pointer">Clear Demo</button>
               </div>
               <span id="activeDistrictBadge" class="text-[11px] font-mono text-cyancore/90">Scope: All 30 Odisha Districts</span>
             </div>
@@ -2461,31 +2453,33 @@
       }
     }
 
-    async function loadDemoData() {
-      const btn = document.getElementById("loadDemoDataBtn");
-      const labelEl = document.getElementById("loadDemoDataLabel");
-      btn.disabled = true;
-      labelEl.textContent = "Loading Sample Data...";
+    async function clearDemoData() {
+      const btn = document.getElementById("clearDemoBtn");
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Clearing...";
+      }
 
       try {
-        const res = await fetch("/api/load-demo-data", { method: "POST" });
+        const res = await fetch("/api/purge-demo", { method: "POST" });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || data.error || "Failed to load demo data");
+        if (!res.ok) throw new Error(data.detail || data.error || "Purge failed");
 
-        const added = Number(data.inserted_count || 0);
-        labelEl.textContent = added > 0 ? `Loaded +${added} Sample Pins` : "Sample Data Loaded";
-        activeSourceFilter = "ALL";
-        applySourceToggleStyles("ALL");
         await refreshHeatmapData();
         await refreshNetworkGraph();
+        if (btn) {
+          btn.textContent = `Cleared (${Number(data.purged_count || 0)})`;
+        }
       } catch (err) {
-        labelEl.textContent = "Load Failed (Retry)";
-        console.error("Load demo data error:", err);
+        console.error("Clear Demo error:", err);
+        if (btn) btn.textContent = "Clear Demo";
       } finally {
-        btn.disabled = false;
-        setTimeout(() => {
-          labelEl.innerHTML = "&#128202; Load Sample Data";
-        }, 3000);
+        if (btn) {
+          btn.disabled = false;
+          setTimeout(() => {
+            btn.textContent = "Clear Demo";
+          }, 2500);
+        }
       }
     }
 

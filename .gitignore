@@ -2,7 +2,7 @@
 .env
 .env.local
 
-# Local SQLite Database (auto-created & seeded on boot)
+# Local SQLite Database (auto-created cleanly with 0 dummy scam reports)
 *.db
 *.sqlite
 *.sqlite3

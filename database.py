@@ -375,130 +375,38 @@ def _seed_demo_triage_case(conn: sqlite3.Connection) -> None:
     )
 
 
-def _seed_scam_reports(conn: sqlite3.Connection) -> None:
-    """Seed exactly 65 realistic Cuttack-district cyber fraud entries."""
-    # Exact 65 entries: Athagarh (19), Cuttack City (24), Choudwar (12), Banki (10)
-    seed_templates: list[tuple[str, str, int, str, str]] = [
-        # --- Athagarh (19) ---
-        ("Athagarh", "OD-RTO Notice: Pending Traffic Challan Rs 1500 for OD-05-BL-4921. Pay via mParivahan_Challan.apk within 12 hrs.", 94, "HIGH_RISK", "Fake RTO Challan APK"),
-        ("Athagarh", "TPCODL Alert: Athagarh division power connection will be disconnected tonight 9:30 PM. Call Officer 8249102211 immediately.", 91, "HIGH_RISK", "Electricity Bill Scam"),
-        ("Athagarh", "Subhadra_Yojana_Verify_v4.apk - Install to receive pending Rs 5000 DBT installment.", 96, "HIGH_RISK", "Govt Scheme APK Fraud"),
-        ("Athagarh", "SBI YONO: Your account blocked due to missing PAN KYC. Update within 2 hrs at http://sbi-yono-kyc-odisha.xyz", 92, "HIGH_RISK", "KYC Fraud"),
-        ("Athagarh", "CBI Cyber Wing: Illegal FedEx parcel to Iran found on your Aadhaar. Join Skype digital interrogation immediately.", 97, "HIGH_RISK", "Digital Arrest"),
-        ("Athagarh", "Work from home part-time job: Like YouTube videos & earn Rs 3500 daily. Join Telegram @cuttack_task_earn", 85, "HIGH_RISK", "Job Scam"),
-        ("Athagarh", "HDFC Bank: 9,200 reward points worth Rs 4,600 expiring today. Click bit.ly/hdfc-redeem-cash to claim.", 82, "HIGH_RISK", "Reward Points Phishing"),
-        ("Athagarh", "Instant Personal Loan Rs 2,00,000 zero CIBIL check. Download FastRupeeCash_2026.apk", 95, "HIGH_RISK", "Fake Loan APK"),
-        ("Athagarh", "PM Kisan Samman Nidhi 18th Installment KYC update: Enter Aadhaar & OTP at pm-kisan-verify.in.net", 89, "HIGH_RISK", "KYC Fraud"),
-        ("Athagarh", "Traffic_eChallan_OD05.apk downloaded from WhatsApp group Athagarh Local News.", 93, "HIGH_RISK", "Fake RTO Challan APK"),
-        ("Athagarh", "Dear customer, Rs 19,500 credited wrongly to your PhonePe. Please refund to 7735091122@ybl urgently.", 76, "HIGH_RISK", "Wrong Transfer UPI Scam"),
-        ("Athagarh", "Free 5G 84 Days Recharge Offer from Jio Anniversary! Click jio-odisha-free.top/claim", 68, "SUSPICIOUS", "Free Recharge Phishing"),
-        ("Athagarh", "Unknown WhatsApp video call recording threat demanding Rs 20,000 via UPI.", 90, "HIGH_RISK", "Sextortion / Blackmail"),
-        ("Athagarh", "OLX Buyer sent QR code saying scan and enter UPI PIN to receive Rs 12,000 for second-hand bike.", 88, "HIGH_RISK", "QR Code Payment Scam"),
-        ("Athagarh", "Amazon Lucky Draw winner! Pay Rs 1,999 processing fee to receive iPhone 16 Pro.", 72, "SUSPICIOUS", "Lottery / Prize Scam"),
-        ("Athagarh", "Urgent: Your Airtel SIM eSIM upgrade pending. Forward 121 SMS or dial *401*8895123456#", 84, "HIGH_RISK", "SIM Swap / Call Forwarding Scam"),
-        ("Athagarh", "Your SBI ATM card is expiring soon. Visit your nearest Athagarh branch for renewal.", 8, "SAFE", "Legitimate Banking Notice"),
-        ("Athagarh", "OTP 629104 for Aadhaar PVC order on uidai.gov.in. Do not share with anyone.", 5, "SAFE", "Legitimate OTP"),
-        ("Athagarh", "India Post Speed Post OD891204128IN delivered at Athagarh SO.", 4, "SAFE", "Legitimate Delivery Update"),
-
-        # --- Cuttack City (24) ---
-        ("Cuttack City", "Mumbai Crime Branch Digital Arrest Warrant #CR-9921: Stay on WhatsApp video until RBI verification transfer completes.", 98, "HIGH_RISK", "Digital Arrest"),
-        ("Cuttack City", "Cuttack RTO e-Challan Fine Rs 2000 pending. Download Challan_Payment_OD05.apk to check photo proof.", 95, "HIGH_RISK", "Fake RTO Challan APK"),
-        ("Cuttack City", "ICICI NetBanking suspended! Complete Aadhaar-PAN re-KYC now: http://icici-kyc-portal.live", 93, "HIGH_RISK", "KYC Fraud"),
-        ("Cuttack City", "Hotel Rating Task Scam: Rate 5 stars on Google Maps and get Rs 150 per task. Contact Telegram @hr_riya_tasks", 87, "HIGH_RISK", "Job Scam"),
-        ("Cuttack City", "TRAI Notice: Your mobile number will be disconnected in 2 hours due to illegal usage. Press 9 to speak to CBI.", 96, "HIGH_RISK", "Digital Arrest"),
-        ("Cuttack City", "CESU/TPCODL Cuttack City bill unpaid for Oct. Download QuickSupport_TeamViewer.apk for bill waiver.", 92, "HIGH_RISK", "Remote Access / Bill Scam"),
-        ("Cuttack City", "Stock Market VIP Group Badambadi: Guaranteed 400% monthly returns in IPO block trading via institutional app.", 89, "HIGH_RISK", "Investment / Stock Scam"),
-        ("Cuttack City", "Your Axis Bank Credit Card limit increased to Rs 3,50,000. Install Axis_Reward_Update.apk to activate.", 94, "HIGH_RISK", "Fake Banking APK"),
-        ("Cuttack City", "KBC Jio Lottery Rs 25 Lakh won! Contact Rana Pratap Singh on WhatsApp +92-301-XXXXXXX.", 91, "HIGH_RISK", "Lottery / Prize Scam"),
-        ("Cuttack City", "Canara Bank KYC expired. Update immediately at tinyurl.com/canara-ctc-kyc to avoid account freeze.", 86, "HIGH_RISK", "KYC Fraud"),
-        ("Cuttack City", "Customs Dept Delhi Airport: Your parcel contains 5 passports and MDMA drugs. Pay clearance deposit Rs 45,000.", 97, "HIGH_RISK", "Digital Arrest"),
-        ("Cuttack City", "Part-time Flipkart product review job: Earn Rs 5,000/day from home. Registration Rs 999.", 81, "HIGH_RISK", "Job Scam"),
-        ("Cuttack City", "Paytm Wallet KYC update required within 24 hrs or Rs 8,400 balance will expire. Call 9123400988.", 79, "HIGH_RISK", "KYC Fraud"),
-        ("Cuttack City", "RTO_Vahan_Challan_2026.apk shared via SMS from unknown 10-digit number.", 94, "HIGH_RISK", "Fake RTO Challan APK"),
-        ("Cuttack City", "Free Laptop Yojana 2026 for Odisha College Students: Apply with Rs 500 registration at student-odisha-gift.in", 64, "SUSPICIOUS", "Govt Scheme Phishing"),
-        ("Cuttack City", "Congratulations! Selected for Tata Motors Data Entry Job in Cuttack. Pay Rs 1,450 security deposit.", 77, "HIGH_RISK", "Job Scam"),
-        ("Cuttack City", "BlueDart Delivery failed due to incomplete address in CDA Sector 9. Update address & pay Rs 15 at bluedart-repost.info", 74, "SUSPICIOUS", "Courier Phishing"),
-        ("Cuttack City", "Share market intraday tips guaranteed profit! Join WhatsApp channel VIP Bulls Cuttack.", 58, "SUSPICIOUS", "Investment Scam"),
-        ("Cuttack City", "PhonePe Cashback Won Rs 4,999! Tap Claim and enter UPI PIN in PhonePe app.", 88, "HIGH_RISK", "UPI Cashback Fraud"),
-        ("Cuttack City", "Urgent Blood / Medical help needed by friend (hacked Facebook account) send Rs 8,000 to 8895112233@okicici.", 83, "HIGH_RISK", "Impersonation Fraud"),
-        ("Cuttack City", "PNB Bank: Dear customer, your account XXXXX4812 has been debited Rs 500.00 via UPI.", 10, "SAFE", "Legitimate Transaction Alert"),
-        ("Cuttack City", "CMC Cuttack Property Tax receipt generated. View official receipt at cuttack.odisha.gov.in.", 6, "SAFE", "Legitimate Civic Notice"),
-        ("Cuttack City", "SCB Medical OPD Appointment confirmed for Token #42 at 10:30 AM.", 3, "SAFE", "Legitimate Healthcare SMS"),
-        ("Cuttack City", "IRCTC Ticket PNR 6421983102 confirmed from Cuttack (CTC) to Bhubaneswar.", 4, "SAFE", "Legitimate Travel Alert"),
-
-        # --- Choudwar (12) ---
-        ("Choudwar", "Parivahan_E_Challan_Cuttack.apk - Heavy penalty notice for helmet violation near Choudwar Gandhi Chhak.", 95, "HIGH_RISK", "Fake RTO Challan APK"),
-        ("Choudwar", "Narcotics Control Bureau Digital Arrest: Aadhaar linked to money laundering case. Do not disconnect video call.", 97, "HIGH_RISK", "Digital Arrest"),
-        ("Choudwar", "EPFO / PF Withdrawal Agent: Instant PF claim settlement in 2 hrs, share UAN password & OTP.", 82, "HIGH_RISK", "KYC / Credential Fraud"),
-        ("Choudwar", "Work from Home Packaging Job: Earn Rs 25,000/month packing pencils. Pay Rs 750 ID card fee.", 80, "HIGH_RISK", "Job Scam"),
-        ("Choudwar", "Bank of Baroda YONO/bob World KYC suspended. Click http://bob-kyc-verify-od.shop", 90, "HIGH_RISK", "KYC Fraud"),
-        ("Choudwar", "Electricity meter smart update required today at OTM Colony Choudwar. Call 9861001199.", 84, "HIGH_RISK", "Electricity Bill Scam"),
-        ("Choudwar", "Crypto doubling bot on Telegram: Deposit Rs 5,000 USDT and receive Rs 15,000 in 3 hours.", 91, "HIGH_RISK", "Crypto Investment Scam"),
-        ("Choudwar", "Meesho Customer Care Helpline fake Google listing asking to install AnyDesk for Rs 899 refund.", 89, "HIGH_RISK", "Customer Care / Remote Access Scam"),
-        ("Choudwar", "Win Royal Enfield Bullet in Festive Spin Wheel! Click festival-spin-india.click", 66, "SUSPICIOUS", "Lottery / Prize Scam"),
-        ("Choudwar", "Indian Oil Petrol Pump Dealership allotment notice - deposit Rs 25,000 application fee.", 78, "HIGH_RISK", "Fake Franchise Scam"),
-        ("Choudwar", "RBI Reminder: Never share OTP, PIN, or CVV with any caller claiming to be a bank official.", 5, "SAFE", "Legitimate Awareness SMS"),
-        ("Choudwar", "Charbatia Post Office: Registered letter RL9921841IN out for delivery today.", 4, "SAFE", "Legitimate Delivery Update"),
-
-        # --- Banki (10) ---
-        ("Banki", "RTO_Challan_Check_2026.apk sent on WhatsApp claiming vehicle seized notice near Banki bridge.", 94, "HIGH_RISK", "Fake RTO Challan APK"),
-        ("Banki", "KALIA / PM-KISAN Bonus Rs 6,000 verification: Download Kisan_Benefit_KYC.apk and grant SMS permission.", 95, "HIGH_RISK", "Govt Scheme APK Fraud"),
-        ("Banki", "Union Bank KYC frozen! Submit PAN & Debit Card PIN at unionbank-odisha-kyc.com", 92, "HIGH_RISK", "KYC Fraud"),
-        ("Banki", "Army / BSF Recruitment Agent promising direct selection in Banki camp for Rs 50,000.", 86, "HIGH_RISK", "Job Scam"),
-        ("Banki", "ED / Delhi Police Digital Arrest call alleging hawala transaction on your PAN card.", 96, "HIGH_RISK", "Digital Arrest"),
-        ("Banki", "Fake SBI Customer Care number from Google Search telling victim to install RustDesk app.", 90, "HIGH_RISK", "Customer Care / Remote Access Scam"),
-        ("Banki", "Low-interest Mudra Loan Rs 3,00,000 sanctioned! Pay Rs 3,200 stamp duty via UPI to mudraloan@ybl.", 85, "HIGH_RISK", "Fake Loan Scam"),
-        ("Banki", "Unverified APK link: Wedding_Card_Invitation.apk received from unknown contact.", 88, "HIGH_RISK", "Malicious Wedding APK"),
-        ("Banki", "Congratulations! Selected in Jio Tower Installation on your land in Banki. Monthly rent Rs 35,000.", 69, "SUSPICIOUS", "Tower Installation Scam"),
-        ("Banki", "Odisha Gramya Bank: Your passbook update is available at Banki Main Branch.", 6, "SAFE", "Legitimate Banking Notice"),
-    ]
-
-    assert len(seed_templates) == 65, f"Expected 65 seed entries, got {len(seed_templates)}"
-
-    rng = random.Random(20261125)
-    now = datetime.now(timezone.utc)
-
-    rows_to_insert: list[tuple[Any, ...]] = []
-    for idx, (area, text, score, level, scam_type) in enumerate(seed_templates):
-        anchors = _SUB_CLUSTERS[area]
-        base_lat, base_lon = anchors[idx % len(anchors)]
-        lat = round(base_lat + rng.uniform(-0.0042, 0.0042), 6)
-        lon = round(base_lon + rng.uniform(-0.0042, 0.0042), 6)
-        # Distribute timestamps naturally across the last 10 days
-        hours_ago = rng.randint(1, 240)
-        mins_ago = rng.randint(0, 59)
-        ts = (now - timedelta(hours=hours_ago, minutes=mins_ago)).strftime("%Y-%m-%d %H:%M:%S")
-        dist, blk, vill, ward_compat = resolve_structured_location("Cuttack", area, "", area)
-        rows_to_insert.append((text, score, level, scam_type, ward_compat, dist, blk, vill, lat, lon, ts, "BASELINE_ARCHIVE"))
-
-    conn.executemany(
-        """
-        INSERT INTO scam_reports
-            (input_text, risk_score, risk_level, scam_type, ward_area, district, block, village_ward, latitude, longitude, timestamp, source_type)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        rows_to_insert,
-    )
-
-
 def load_demo_scam_reports() -> dict[str, Any]:
-    """Manually insert the 65 sample district baseline records on demand."""
-    with get_db() as conn:
-        existing = conn.execute(
-            "SELECT COUNT(*) AS cnt FROM scam_reports WHERE source_type = 'BASELINE_ARCHIVE'"
-        ).fetchone()
-        existing_count = int(existing["cnt"] or 0)
-        if existing_count > 0:
-            return {
-                "inserted_count": 0,
-                "existing_demo_count": existing_count,
-                "already_loaded": True,
-            }
-        _seed_scam_reports(conn)
+    """Disabled: SALTICOR runs cleanly with 0 demo records and only genuine live scans."""
     return {
-        "inserted_count": 65,
-        "existing_demo_count": 65,
+        "inserted_count": 0,
+        "existing_demo_count": 0,
         "already_loaded": False,
+        "disabled": True,
+    }
+
+
+def purge_demo_records(wipe_all: bool = False) -> dict[str, int]:
+    """Delete all dummy/baseline/non-live records (or wipe all scam_reports when wipe_all=True)."""
+    with get_db() as conn:
+        if wipe_all:
+            cur = conn.execute("DELETE FROM scam_reports")
+        else:
+            cur = conn.execute("DELETE FROM scam_reports WHERE source_type != 'LIVE_FIELD'")
+        purged_count = int(cur.rowcount or 0)
+        counts = conn.execute(
+            """
+            SELECT
+                COUNT(*) AS total_reports,
+                SUM(CASE WHEN source_type = 'LIVE_FIELD' THEN 1 ELSE 0 END) AS live_count,
+                SUM(CASE WHEN source_type != 'LIVE_FIELD' THEN 1 ELSE 0 END) AS demo_count
+            FROM scam_reports
+            """
+        ).fetchone()
+    return {
+        "purged_count": purged_count,
+        "remaining_count": int(counts["total_reports"] or 0),
+        "live_count": int(counts["live_count"] or 0),
+        "demo_remaining_count": int(counts["demo_count"] or 0),
     }
 
 
