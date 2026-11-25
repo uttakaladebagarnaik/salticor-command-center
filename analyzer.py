@@ -34,14 +34,15 @@ if not logger.handlers:
     logger.addHandler(_handler)
     logger.setLevel(logging.INFO)
 
-# Ordered preference: tries requested 2.5-flash first; automatically hops to 3.x Flash models if 404/503/504 occurs
+# Ordered preference: skips cached 404/quota-cooldown models automatically
 GEMINI_MODEL_CANDIDATES = (
     "gemini-2.5-flash",
-    "gemini-3-flash-preview",
     "gemini-3.1-flash-lite",
     "gemini-3.8-flash",
+    "gemini-3-flash-preview",
 )
 _UNAVAILABLE_MODELS: set[str] = set()
+_MODEL_COOLDOWN_UNTIL: dict[str, float] = {}
 _PREFERRED_MODEL: str | None = None
 
 
@@ -93,18 +94,30 @@ def _generate_with_fallback_models(
     client: genai.Client,
     contents: Any,
     schema: type[BaseModel],
+    deadline_monotonic: float | None = None,
 ) -> tuple[str, str]:
-    """Try configured Gemini Flash models in order; remember healthy model and log failures."""
+    """Try configured Gemini Flash models in order; skip 404/cooldown models cleanly."""
     global _PREFERRED_MODEL
+    now = time.monotonic()
     ordered: list[str] = []
-    if _PREFERRED_MODEL and _PREFERRED_MODEL not in _UNAVAILABLE_MODELS:
+    if (
+        _PREFERRED_MODEL
+        and _PREFERRED_MODEL not in _UNAVAILABLE_MODELS
+        and _MODEL_COOLDOWN_UNTIL.get(_PREFERRED_MODEL, 0.0) <= now
+    ):
         ordered.append(_PREFERRED_MODEL)
     for m in GEMINI_MODEL_CANDIDATES:
-        if m not in _UNAVAILABLE_MODELS and m not in ordered:
+        if m not in _UNAVAILABLE_MODELS and _MODEL_COOLDOWN_UNTIL.get(m, 0.0) <= now and m not in ordered:
             ordered.append(m)
+
+    if not ordered:
+        # All candidates temporarily cooling down; reset expired/fallback cycle check cleanly
+        ordered = [m for m in GEMINI_MODEL_CANDIDATES if m not in _UNAVAILABLE_MODELS]
 
     last_exc: Exception | None = None
     for model_name in ordered:
+        if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+            break
         try:
             response = client.models.generate_content(
                 model=model_name,
@@ -119,6 +132,7 @@ def _generate_with_fallback_models(
             if not raw_text:
                 raise ValueError(f"Empty response text from {model_name}")
             _PREFERRED_MODEL = model_name
+            _MODEL_COOLDOWN_UNTIL.pop(model_name, None)
             return raw_text, model_name
         except Exception as exc:
             last_exc = exc
@@ -127,8 +141,11 @@ def _generate_with_fallback_models(
             err_msg = f"{type(exc).__name__}: {exc}"
             print(f"[SALTICOR-AI ERROR] Model '{model_name}' failed -> {err_msg}", flush=True)
             logger.error("Model '%s' failed -> %s", model_name, err_msg)
-            if "404" in str(exc) or "NOT_FOUND" in str(exc):
+            upper_err = str(exc).upper()
+            if "404" in upper_err or "NOT_FOUND" in upper_err:
                 _UNAVAILABLE_MODELS.add(model_name)
+            elif "429" in upper_err or "RESOURCE_EXHAUSTED" in upper_err:
+                _MODEL_COOLDOWN_UNTIL[model_name] = time.monotonic() + 300.0
     raise RuntimeError(f"All Gemini models failed. Last error: {last_exc}")
 
 
@@ -417,12 +434,16 @@ def analyze_scam(text: str, area: str = "Athagarh") -> dict[str, Any]:
         "- warning_odia: clear, natural warning in proper Odia script (ଓଡ଼ିଆ ଲିପି, NOT Romanized Odia)."
     )
 
+    pool = ThreadPoolExecutor(max_workers=1)
     try:
-        raw_text, used_model = _generate_with_fallback_models(
-            client=client,
-            contents=prompt,
-            schema=ScanAnalysisSchema,
+        future = pool.submit(
+            _generate_with_fallback_models,
+            client,
+            prompt,
+            ScanAnalysisSchema,
+            time.monotonic() + 7.5,
         )
+        raw_text, used_model = future.result(timeout=7.5)
         parsed = ScanAnalysisSchema.model_validate_json(raw_text)
         score, level = _clamp_risk_level(parsed.risk_score, parsed.risk_level)
         return {
@@ -435,10 +456,12 @@ def analyze_scam(text: str, area: str = "Athagarh") -> dict[str, Any]:
             "analysis_source": used_model,
         }
     except Exception as exc:
-        err_msg = f"{type(exc).__name__}: {exc}"
+        err_msg = f"{type(exc).__name__}: {exc or 'Gemini scan deadline exceeded (7.5s)'}"
         print(f"[SALTICOR-AI FALLBACK] analyze_scam falling back -> {err_msg}", flush=True)
         logger.error("analyze_scam falling back to rule-based-fallback: %s", err_msg)
         return _rule_based_scan(text, area)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 def _fallback_vision_triage(
@@ -523,12 +546,16 @@ def triage_screenshots(
         safe_mime = mime_type if mime_type and mime_type.startswith("image/") else "image/png"
         contents.append(types.Part.from_bytes(data=img_bytes, mime_type=safe_mime))
 
+    pool = ThreadPoolExecutor(max_workers=1)
     try:
-        raw_text, used_model = _generate_with_fallback_models(
-            client=client,
-            contents=contents,
-            schema=TriageVisionSchema,
+        future = pool.submit(
+            _generate_with_fallback_models,
+            client,
+            contents,
+            TriageVisionSchema,
+            time.monotonic() + 14.0,
         )
+        raw_text, used_model = future.result(timeout=14.0)
         parsed = TriageVisionSchema.model_validate_json(raw_text)
         return {
             "extracted_utr": parsed.extracted_utr or ["Not Clearly Visible"],
@@ -539,10 +566,12 @@ def triage_screenshots(
             "analysis_source": used_model,
         }
     except Exception as exc:
-        err_msg = f"{type(exc).__name__}: {exc}"
+        err_msg = f"{type(exc).__name__}: {exc or 'Gemini vision deadline exceeded (14s)'}"
         print(f"[SALTICOR-AI FALLBACK] triage_screenshots falling back -> {err_msg}", flush=True)
         logger.error("triage_screenshots falling back to rule-based-fallback: %s", err_msg)
         return _fallback_vision_triage(images, victim_name, victim_phone, bank_name)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 # ---------------------------------------------------------------------------
@@ -569,6 +598,29 @@ _BENIGN_URL_HOSTS = (
 
 _IGNORED_IPS = {"0.0.0.0", "127.0.0.1", "255.255.255.255", "1.0.0.0"}
 _MAX_ZIP_ENTRY_BYTES = 25 * 1024 * 1024
+MAX_APK_INSPECT_UNCOMPRESSED_BYTES = 40 * 1024 * 1024  # 40 MB strict anti-zip-bomb ceiling
+MAX_APK_ENTRY_COUNT = 5000
+
+
+class ZipBombDetectedError(ValueError):
+    """Raised when an uploaded APK/ZIP violates entry count or uncompressed size ceilings."""
+
+
+def validate_apk_archive_safety(file_path: Path) -> None:
+    """Enforce anti-zip-bomb limits before deep inspection of an uploaded .apk archive."""
+    if not zipfile.is_zipfile(file_path):
+        raise ZipBombDetectedError("Uploaded .apk archive does not have a valid ZIP structure.")
+    with zipfile.ZipFile(file_path, "r") as zf:
+        infos = zf.infolist()
+        if len(infos) > MAX_APK_ENTRY_COUNT:
+            raise ZipBombDetectedError(
+                f"Anti-Zip-Bomb Guard: archive entry count ({len(infos)}) exceeds {MAX_APK_ENTRY_COUNT} limit."
+            )
+        declared_uncompressed = sum(max(0, int(info.file_size or 0)) for info in infos)
+        if declared_uncompressed > MAX_APK_INSPECT_UNCOMPRESSED_BYTES:
+            raise ZipBombDetectedError(
+                "Anti-Zip-Bomb Guard: uncompressed APK size exceeds the 40 MB safety limit."
+            )
 
 
 def compute_sha256(file_path: Path) -> str:
@@ -622,26 +674,45 @@ def analyze_apk_file(file_path: Path, filename: str, area: str = "Athagarh") -> 
         }
 
     with zipfile.ZipFile(file_path, "r") as zf:
+        all_infos = zf.infolist()
+        if len(all_infos) > MAX_APK_ENTRY_COUNT:
+            raise ZipBombDetectedError(
+                f"Anti-Zip-Bomb Guard: archive entry count ({len(all_infos)}) exceeds {MAX_APK_ENTRY_COUNT} limit."
+            )
+        declared_uncompressed = sum(max(0, int(info.file_size or 0)) for info in all_infos)
+        if declared_uncompressed > MAX_APK_INSPECT_UNCOMPRESSED_BYTES:
+            raise ZipBombDetectedError(
+                "Anti-Zip-Bomb Guard: uncompressed APK size exceeds the 40 MB safety limit."
+            )
+
         target_members = [
             info
-            for info in zf.infolist()
+            for info in all_infos
             if info.filename == "AndroidManifest.xml"
             or (info.filename.startswith("classes") and info.filename.endswith(".dex"))
         ]
         # Fallback: if a custom test APK places manifest/strings elsewhere, still scan top-level xml/txt/dex
         if not target_members:
             target_members = [
-                info for info in zf.infolist()
+                info for info in all_infos
                 if not info.is_dir() and info.file_size <= _MAX_ZIP_ENTRY_BYTES
             ][:15]
 
         combined_chunks: list[str] = []
+        streamed_total = 0
         for info in target_members:
             if info.file_size > _MAX_ZIP_ENTRY_BYTES:
                 continue
+            member_parts: list[bytes] = []
             with zf.open(info, "r") as member_stream:
-                raw = member_stream.read(_MAX_ZIP_ENTRY_BYTES)
-            combined_chunks.append(_extract_apk_strings(raw))
+                while buf := member_stream.read(65536):
+                    streamed_total += len(buf)
+                    if streamed_total > MAX_APK_INSPECT_UNCOMPRESSED_BYTES:
+                        raise ZipBombDetectedError(
+                            "Anti-Zip-Bomb Guard: decompressed inspection payload exceeded 40 MB."
+                        )
+                    member_parts.append(buf)
+            combined_chunks.append(_extract_apk_strings(b"".join(member_parts)))
 
     corpus = "\n".join(combined_chunks)
 
@@ -854,12 +925,16 @@ def analyze_scam_image(
     safe_mime = mime_type if mime_type and mime_type.startswith("image/") else "image/png"
     contents: list[Any] = [prompt, types.Part.from_bytes(data=image_bytes, mime_type=safe_mime)]
 
+    pool = ThreadPoolExecutor(max_workers=1)
     try:
-        raw_text, used_model = _generate_with_fallback_models(
-            client=client,
-            contents=contents,
-            schema=ScanAnalysisSchema,
+        future = pool.submit(
+            _generate_with_fallback_models,
+            client,
+            contents,
+            ScanAnalysisSchema,
+            time.monotonic() + 14.0,
         )
+        raw_text, used_model = future.result(timeout=14.0)
         parsed = ScanAnalysisSchema.model_validate_json(raw_text)
         score, level = _clamp_risk_level(parsed.risk_score, parsed.risk_level)
         return {
@@ -879,10 +954,12 @@ def analyze_scam_image(
             "analysis_source": used_model,
         }
     except Exception as exc:
-        err_msg = f"{type(exc).__name__}: {exc}"
+        err_msg = f"{type(exc).__name__}: {exc or 'Gemini image deadline exceeded (14s)'}"
         print(f"[SALTICOR-AI FALLBACK] analyze_scam_image falling back -> {err_msg}", flush=True)
         logger.error("analyze_scam_image falling back to rule-based-fallback: %s", err_msg)
         return _fallback_image_scan(image_bytes, filename, sha256_hash, area)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 def _fallback_audio_scan(audio_bytes: bytes, filename: str, sha256_hash: str, area: str) -> dict[str, Any]:
@@ -962,12 +1039,16 @@ def analyze_scam_audio(
     safe_mime = mime_type if mime_type and mime_type.startswith("audio/") else "audio/mpeg"
     contents: list[Any] = [prompt, types.Part.from_bytes(data=audio_bytes, mime_type=safe_mime)]
 
+    pool = ThreadPoolExecutor(max_workers=1)
     try:
-        raw_text, used_model = _generate_with_fallback_models(
-            client=client,
-            contents=contents,
-            schema=AudioScanSchema,
+        future = pool.submit(
+            _generate_with_fallback_models,
+            client,
+            contents,
+            AudioScanSchema,
+            time.monotonic() + 18.0,
         )
+        raw_text, used_model = future.result(timeout=18.0)
         parsed = AudioScanSchema.model_validate_json(raw_text)
         score, level = _clamp_risk_level(parsed.risk_score, parsed.risk_level)
         return {
@@ -989,10 +1070,12 @@ def analyze_scam_audio(
             "analysis_source": used_model,
         }
     except Exception as exc:
-        err_msg = f"{type(exc).__name__}: {exc}"
+        err_msg = f"{type(exc).__name__}: {exc or 'Gemini audio deadline exceeded (18s)'}"
         print(f"[SALTICOR-AI FALLBACK] analyze_scam_audio falling back -> {err_msg}", flush=True)
         logger.error("analyze_scam_audio falling back to rule-based-fallback: %s", err_msg)
         return _fallback_audio_scan(audio_bytes, filename, sha256_hash, area)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 # ---------------------------------------------------------------------------
@@ -1226,7 +1309,11 @@ def fetch_live_threat_entries(timeout_s: float = 5.0, max_items: int = 10) -> tu
     source_name = "openphish.com"
 
     try:
-        resp = requests.get("https://openphish.com/feed.txt", timeout=min(4.5, timeout_s), headers=headers)
+        resp = requests.get(
+            "https://openphish.com/feed.txt",
+            timeout=(min(2.5, timeout_s), min(2.5, timeout_s)),
+            headers=headers,
+        )
         if resp.status_code == 200 and resp.text:
             for line in resp.text.splitlines():
                 cleaned = line.strip()

@@ -26,10 +26,11 @@
     <string name="status_coarse_only">COARSE ONLY</string>
 
     <string name="section_live_feed">LIVE INTERCEPTED THREAT LOG</string>
+    <string name="btn_simulate_scam">Simulate Scam</string>
     <string name="btn_clear_log">Clear</string>
     <string name="empty_log_title">Sentinel Armed &amp; Watching</string>
     <string name="empty_log_desc">Incoming WhatsApp, SMS, Telegram, and browser notifications containing links, .apk installers, or scam keywords will appear here once intercepted and pinned to the SALTICOR Command Center map.</string>
 
-    <string name="channel_scam_alerts_name">SALTICOR High-Risk Scam Alerts</string>
-    <string name="channel_scam_alerts_desc">Urgent real-time warnings when incoming messages contain verified fraud or phishing links.</string>
+    <string name="channel_scam_alerts_name">SALTICOR Critical Siren Alerts</string>
+    <string name="channel_scam_alerts_desc">Urgent cyber-siren and vibration warnings when high-risk fraud, fake APKs, or phishing links are intercepted.</string>
 </resources>

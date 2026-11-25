@@ -1,8 +1,10 @@
 package com.salticor.sentinel
 
 import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.net.Uri
@@ -22,19 +24,72 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.salticor.sentinel.databinding.ActivityMainBinding
 import kotlinx.coroutines.launch
+import java.util.Locale
+import java.util.concurrent.Executors
 
 /**
  * SALTICOR Sentinel main cyber-defense dashboard.
  * Provides 1-tap setup for Notification Listener and GPS permissions,
- * and displays live threat telemetry pinned to the SALTICOR Command Center map.
+ * receives live threat broadcasts, includes a 1-tap Simulate Scam siren test,
+ * and displays intercepted snippets, exact GPS coordinates, and server sync status.
  */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private val threatLogAdapter = ThreatLogAdapter()
 
+    private val simulationExecutor = Executors.newSingleThreadExecutor()
+    private val locationCallbackExecutor = Executors.newSingleThreadExecutor()
+
     private var requestedLocationOnce = false
     private var requestedAlertPermOnce = false
+    private var isReceiverRegistered = false
+
+    private val threatBroadcastReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != ScamNotificationListener.ACTION_THREAT_EVENT) return
+
+            SentinelLogStore.reloadFromStorage(applicationContext)
+
+            val snippet = intent.getStringExtra(ScamNotificationListener.EXTRA_MESSAGE_SNIPPET)
+                ?.replace("\n", " ")
+                ?.take(70)
+                .orEmpty()
+            val hasLat = intent.hasExtra(ScamNotificationListener.EXTRA_LATITUDE)
+            val hasLon = intent.hasExtra(ScamNotificationListener.EXTRA_LONGITUDE)
+            val coordsText = if (hasLat && hasLon) {
+                val lat = intent.getDoubleExtra(ScamNotificationListener.EXTRA_LATITUDE, 0.0)
+                val lon = intent.getDoubleExtra(ScamNotificationListener.EXTRA_LONGITUDE, 0.0)
+                String.format(Locale.US, "%.6f, %.6f", lat, lon)
+            } else {
+                "Unavailable"
+            }
+            val area = intent.getStringExtra(ScamNotificationListener.EXTRA_AREA).orEmpty()
+            val status = intent.getStringExtra(ScamNotificationListener.EXTRA_SERVER_STATUS)
+                ?: "PROCESSING"
+            val syncState = intent.getStringExtra(ScamNotificationListener.EXTRA_SYNC_STATE)
+
+            val areaSuffix = if (area.isNotBlank()) " ($area)" else ""
+            binding.tvLiveBroadcastBanner.visibility = View.VISIBLE
+            binding.tvLiveBroadcastBanner.text =
+                "LIVE EVENT: \"$snippet\" | Lat, Lon: $coordsText$areaSuffix | Status: $status"
+
+            when (syncState) {
+                SyncState.PINNED.name -> {
+                    binding.tvLiveBroadcastBanner.setBackgroundResource(R.drawable.bg_pill_active)
+                    binding.tvLiveBroadcastBanner.setTextColor(getColor(R.color.status_active))
+                }
+                SyncState.FAILED.name -> {
+                    binding.tvLiveBroadcastBanner.setBackgroundResource(R.drawable.bg_pill_inactive)
+                    binding.tvLiveBroadcastBanner.setTextColor(getColor(R.color.status_warn))
+                }
+                else -> {
+                    binding.tvLiveBroadcastBanner.setBackgroundResource(R.drawable.bg_pill_cyan)
+                    binding.tvLiveBroadcastBanner.setTextColor(getColor(R.color.accent_cyan))
+                }
+            }
+        }
+    }
 
     private val locationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -56,6 +111,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         SentinelLogStore.init(applicationContext)
+        CyberSirenAlertHelper.ensureSirenChannel(applicationContext)
         applySystemBarInsets()
         setupThreatLogList()
         setupButtons()
@@ -63,9 +119,45 @@ class MainActivity : AppCompatActivity() {
         refreshPermissionIndicators()
     }
 
+    override fun onStart() {
+        super.onStart()
+        registerThreatReceiver()
+        SentinelLogStore.reloadFromStorage(applicationContext)
+    }
+
+    override fun onStop() {
+        unregisterThreatReceiver()
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         refreshPermissionIndicators()
+        SentinelLogStore.reloadFromStorage(applicationContext)
+    }
+
+    override fun onDestroy() {
+        simulationExecutor.shutdownNow()
+        locationCallbackExecutor.shutdownNow()
+        super.onDestroy()
+    }
+
+    private fun registerThreatReceiver() {
+        if (isReceiverRegistered) return
+        val filter = IntentFilter(ScamNotificationListener.ACTION_THREAT_EVENT)
+        ContextCompat.registerReceiver(
+            this,
+            threatBroadcastReceiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        isReceiverRegistered = true
+    }
+
+    private fun unregisterThreatReceiver() {
+        if (!isReceiverRegistered) return
+        runCatching { unregisterReceiver(threatBroadcastReceiver) }
+        isReceiverRegistered = false
     }
 
     private fun applySystemBarInsets() {
@@ -107,8 +199,108 @@ class MainActivity : AppCompatActivity() {
             handleAlertPermissionClick()
         }
 
+        binding.btnSimulateScam.setOnClickListener {
+            triggerSimulatedScamTest()
+        }
+
         binding.btnClearLogs.setOnClickListener {
             SentinelLogStore.clearAll(applicationContext)
+            binding.tvLiveBroadcastBanner.visibility = View.GONE
+        }
+    }
+
+    private fun triggerSimulatedScamTest() {
+        binding.btnSimulateScam.isEnabled = false
+        val appCtx = applicationContext
+        val sampleScamText =
+            "OD-RTO Notice: Pending Traffic Challan Rs 1500. Pay via mParivahan_Challan.apk at http://rto-challan-odisha.xyz"
+
+        // Fire the emergency cyber-siren notification + MediaPlayer siren immediately on user test tap.
+        CyberSirenAlertHelper.triggerScamAlert(
+            context = appCtx,
+            sourceLabel = "SIMULATED",
+            scamType = "Fake RTO Challan APK",
+            riskLevel = "HIGH_RISK",
+            warningEnglish = "HIGH RISK: Fake RTO e-Challan scam simulation. Never install .apk files or pay links from WhatsApp/SMS.",
+            reportId = 999
+        )
+
+        simulationExecutor.execute {
+            val snapshot = ScamNotificationListener.resolveLocationSnapshot(appCtx, locationCallbackExecutor)
+            val lat = snapshot.location?.latitude
+            val lon = snapshot.location?.longitude
+            val area = snapshot.area
+
+            val localId = SentinelLogStore.recordPending(
+                context = appCtx,
+                channel = MonitoredChannel.WHATSAPP,
+                packageName = packageName,
+                capturedText = sampleScamText,
+                matchedRule = "Simulated High-Risk Scam",
+                capturedLatitude = lat,
+                capturedLongitude = lon,
+                capturedArea = area,
+                locationProvider = snapshot.location?.provider
+            )
+
+            ScamNotificationListener.broadcastThreatEvent(
+                context = appCtx,
+                localId = localId,
+                snippet = sampleScamText,
+                latitude = lat,
+                longitude = lon,
+                area = area,
+                serverStatus = "SENDING TO SERVER...",
+                syncState = SyncState.PENDING
+            )
+
+            ThreatApiClient.scanThreatAsync(
+                text = sampleScamText,
+                latitude = lat,
+                longitude = lon,
+                area = area,
+                onSuccess = { result ->
+                    SentinelLogStore.markPinned(appCtx, localId, result)
+                    val statusMsg = if (result.httpStatusCode == 200) {
+                        "200 OK - PINNED TO MAP"
+                    } else {
+                        "${result.httpStatusCode} OK - PINNED TO MAP"
+                    }
+                    ScamNotificationListener.broadcastThreatEvent(
+                        context = appCtx,
+                        localId = localId,
+                        snippet = sampleScamText,
+                        latitude = lat ?: result.latitude,
+                        longitude = lon ?: result.longitude,
+                        area = result.wardArea,
+                        serverStatus = statusMsg,
+                        syncState = SyncState.PINNED
+                    )
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            binding.btnSimulateScam.isEnabled = true
+                        }
+                    }
+                },
+                onError = { errorMsg ->
+                    SentinelLogStore.markFailed(appCtx, localId, errorMsg)
+                    ScamNotificationListener.broadcastThreatEvent(
+                        context = appCtx,
+                        localId = localId,
+                        snippet = sampleScamText,
+                        latitude = lat,
+                        longitude = lon,
+                        area = area,
+                        serverStatus = errorMsg,
+                        syncState = SyncState.FAILED
+                    )
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            binding.btnSimulateScam.isEnabled = true
+                        }
+                    }
+                }
+            )
         }
     }
 

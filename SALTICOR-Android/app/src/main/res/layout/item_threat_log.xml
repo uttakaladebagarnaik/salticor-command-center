@@ -76,19 +76,30 @@
         android:textSize="12sp"
         tools:text="OD-RTO Notice: Pending Traffic Challan Rs 1500. Pay via mParivahan_Challan.apk" />
 
+    <!-- Exact Captured GPS Coordinates & Geocoded Locality -->
+    <TextView
+        android:id="@+id/tvCapturedCoordinates"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:fontFamily="monospace"
+        android:textColor="@color/accent_cyan"
+        android:textSize="11sp"
+        tools:text="GPS: 20.528314, 85.626402 • Athagarh (fused)" />
+
     <!-- English AI / Rule Warning -->
     <TextView
         android:id="@+id/tvWarningSummary"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="4dp"
         android:ellipsize="end"
         android:maxLines="3"
         android:textColor="@color/text_muted"
         android:textSize="11sp"
         tools:text="HIGH RISK: Fake RTO e-Challan scam detected. Never install .apk files from WhatsApp." />
 
-    <!-- Command Center Map Pin Confirmation -->
+    <!-- Server Sync Response Status -->
     <TextView
         android:id="@+id/tvMapPinStatus"
         android:layout_width="match_parent"
@@ -101,6 +112,6 @@
         android:textColor="@color/status_active"
         android:textSize="10sp"
         android:textStyle="bold"
-        tools:text="PINNED TO SALTICOR COMMAND CENTER MAP • #142 (20.5283, 85.6264)" />
+        tools:text="200 OK - PINNED TO MAP • Report #142 (Athagarh)" />
 
 </LinearLayout>

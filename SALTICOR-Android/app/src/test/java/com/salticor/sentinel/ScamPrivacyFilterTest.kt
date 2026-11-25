@@ -62,27 +62,29 @@ class ScamPrivacyFilterTest {
     }
 
     @Test
-    fun `api payload and response parsing match SALTICOR backend schema`() {
+    fun `api payload includes geocoded area and parses http status code`() {
         val payload = ThreatApiClient.buildRequestPayload(
             text = "Pay RTO Challan via http://fake-rto.xyz",
-            latitude = 20.5283,
-            longitude = 85.6264
+            latitude = 20.528314,
+            longitude = 85.626402,
+            area = "Athagarh"
         )
         assertEquals("Pay RTO Challan via http://fake-rto.xyz", payload.getString("text"))
-        assertEquals("Live Mobile Sentinel", payload.getString("area"))
-        assertEquals(20.5283, payload.getDouble("latitude"), 0.0001)
-        assertEquals(85.6264, payload.getDouble("longitude"), 0.0001)
+        assertEquals("Athagarh", payload.getString("area"))
+        assertEquals(20.528314, payload.getDouble("latitude"), 0.00001)
+        assertEquals(85.626402, payload.getDouble("longitude"), 0.00001)
 
-        val nullGpsPayload = ThreatApiClient.buildRequestPayload("Verify KYC now", null, null)
-        assertTrue(nullGpsPayload.isNull("latitude"))
-        assertTrue(nullGpsPayload.isNull("longitude"))
+        val fallbackAreaPayload = ThreatApiClient.buildRequestPayload("Verify KYC now", null, null, "   ")
+        assertEquals(ThreatApiClient.AREA_LIVE_SENTINEL, fallbackAreaPayload.getString("area"))
+        assertTrue(fallbackAreaPayload.isNull("latitude"))
+        assertTrue(fallbackAreaPayload.isNull("longitude"))
 
         val sampleResponse = """
             {
               "id": 142,
-              "ward_area": "Live Mobile Sentinel",
-              "latitude": 20.5283,
-              "longitude": 85.6264,
+              "ward_area": "Athagarh",
+              "latitude": 20.528314,
+              "longitude": 85.626402,
               "timestamp": "2026-11-25 07:05:00",
               "source_type": "LIVE_FIELD",
               "risk_score": 96,
@@ -95,11 +97,13 @@ class ScamPrivacyFilterTest {
             }
         """.trimIndent()
 
-        val parsed = ThreatApiClient.parseScanResponse(sampleResponse)
+        val parsed = ThreatApiClient.parseScanResponse(sampleResponse, httpStatusCode = 200)
         assertEquals(142, parsed.id)
+        assertEquals(200, parsed.httpStatusCode)
+        assertEquals("Athagarh", parsed.wardArea)
         assertEquals("HIGH_RISK", parsed.riskLevel)
         assertEquals(96, parsed.riskScore)
         assertEquals("Fake RTO Challan APK", parsed.scamType)
-        assertEquals(20.5283, parsed.latitude, 0.0001)
+        assertEquals(20.528314, parsed.latitude, 0.00001)
     }
 }

@@ -37,6 +37,7 @@ class ThreatLogAdapter :
             binding.tvSourceApp.text = entry.sourceLabel
             binding.tvLogTimestamp.text = formatTime(entry.createdAtMillis)
             binding.tvMessagePreview.text = entry.capturedText
+            binding.tvCapturedCoordinates.text = formatCapturedLocation(entry)
 
             when (entry.syncState) {
                 SyncState.PENDING -> {
@@ -47,7 +48,7 @@ class ThreatLogAdapter :
                     binding.tvScamType.text = "Analyzing Threat (${entry.matchedRule})"
                     binding.tvWarningSummary.text = "Dispatching encrypted telemetry to SALTICOR Command Center..."
 
-                    binding.tvMapPinStatus.text = "SYNCING TO SALTICOR COMMAND CENTER..."
+                    binding.tvMapPinStatus.text = "SENDING TO SERVER..."
                     binding.tvMapPinStatus.setBackgroundResource(R.drawable.bg_pill_cyan)
                     binding.tvMapPinStatus.setTextColor(ContextCompat.getColor(ctx, R.color.accent_cyan))
                 }
@@ -81,28 +82,44 @@ class ThreatLogAdapter :
                         ?.takeIf { it.isNotBlank() }
                         ?: "Evaluated by SALTICOR Command Center."
 
-                    val latStr = entry.latitude?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
-                    val lonStr = entry.longitude?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
-                    val idSuffix = entry.reportId?.takeIf { it > 0 }?.let { "#$it • " } ?: ""
-                    binding.tvMapPinStatus.text =
-                        "PINNED TO SALTICOR COMMAND CENTER MAP ($idSuffix$latStr, $lonStr)"
+                    val code = entry.httpStatusCode ?: 200
+                    val idPart = entry.reportId?.takeIf { it > 0 }?.let { " • Report #$it" }.orEmpty()
+                    val areaPart = entry.wardArea?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+                    binding.tvMapPinStatus.text = "$code OK - PINNED TO MAP$idPart$areaPart"
                     binding.tvMapPinStatus.setBackgroundResource(R.drawable.bg_pill_active)
                     binding.tvMapPinStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_active))
                 }
 
                 SyncState.FAILED -> {
-                    binding.tvRiskBadge.text = "OFFLINE"
-                    binding.tvRiskBadge.setBackgroundResource(R.drawable.bg_pill_inactive)
-                    binding.tvRiskBadge.setTextColor(ContextCompat.getColor(ctx, R.color.status_warn))
+                    binding.tvRiskBadge.text = "SYNC FAILED"
+                    binding.tvRiskBadge.setBackgroundResource(R.drawable.bg_risk_high)
+                    binding.tvRiskBadge.setTextColor(ContextCompat.getColor(ctx, R.color.risk_high))
 
                     binding.tvScamType.text = "Flagged Locally (${entry.matchedRule})"
-                    binding.tvWarningSummary.text = entry.errorMessage
-                        ?: "Could not reach SALTICOR Command Center."
+                    binding.tvWarningSummary.text = "Telemetry upload failed. Verify internet connectivity."
 
-                    binding.tvMapPinStatus.text = "TELEMETRY NOT PINNED — CHECK NETWORK CONNECTION"
+                    val exactError = entry.errorMessage?.takeIf { it.isNotBlank() }
+                        ?: "Unknown server sync failure"
+                    binding.tvMapPinStatus.text = "SYNC ERROR: $exactError"
                     binding.tvMapPinStatus.setBackgroundResource(R.drawable.bg_pill_inactive)
                     binding.tvMapPinStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_warn))
                 }
+            }
+        }
+
+        private fun formatCapturedLocation(entry: ThreatLogEntry): String {
+            val lat = entry.capturedLatitude
+            val lon = entry.capturedLongitude
+            val area = entry.capturedArea?.takeIf { it.isNotBlank() }
+            val provider = entry.locationProvider?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+            return if (lat != null && lon != null) {
+                val latStr = String.format(Locale.US, "%.6f", lat)
+                val lonStr = String.format(Locale.US, "%.6f", lon)
+                val areaSuffix = area?.let { " • $it" }.orEmpty()
+                "GPS: $latStr, $lonStr$areaSuffix$provider"
+            } else {
+                val fallbackArea = area ?: ThreatApiClient.AREA_LIVE_SENTINEL
+                "GPS: Unavailable • Area: $fallbackArea"
             }
         }
 

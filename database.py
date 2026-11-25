@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+import html
+import json
 import os
 import random
 import re
@@ -14,6 +16,147 @@ from typing import Any, Generator
 
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.getenv("SALTICOR_DB_PATH", str(BASE_DIR / "salticor.db")))
+ODISHA_GEO_PATH = BASE_DIR / "odisha_geo.json"
+
+
+def _load_odisha_geo_dataset() -> dict[str, Any]:
+    """Load the state-wide 30-district, 314-block Odisha geographic dataset cleanly."""
+    if not ODISHA_GEO_PATH.exists():
+        return {
+            "state": "Odisha",
+            "center": [20.9517, 85.0985],
+            "default_zoom": 7,
+            "total_districts": 1,
+            "total_blocks": 6,
+            "districts": [
+                {
+                    "name": "Cuttack",
+                    "headquarters": "Cuttack",
+                    "center": [20.4625, 85.883],
+                    "blocks": ["Athagarh", "Banki", "Salipur", "Niali", "Tangi-Choudwar", "Cuttack Sadar"],
+                    "towns": ["Cuttack Municipal Corp (CMC)", "Choudwar Municipality"],
+                }
+            ],
+        }
+    return json.loads(ODISHA_GEO_PATH.read_text(encoding="utf-8"))
+
+
+_ODISHA_GEO_CACHE: dict[str, Any] = _load_odisha_geo_dataset()
+ODISHA_DISTRICT_CENTERS: dict[str, tuple[float, float]] = {
+    d["name"]: (float(d["center"][0]), float(d["center"][1]))
+    for d in _ODISHA_GEO_CACHE.get("districts", [])
+}
+_DISTRICT_ALIASES: dict[str, str] = {
+    **{d["name"].lower(): d["name"] for d in _ODISHA_GEO_CACHE.get("districts", [])},
+    "anugul": "Angul",
+    "bolangir": "Balangir",
+    "baleswar": "Balasore",
+    "baleshwar": "Balasore",
+    "baudh": "Boudh",
+    "debagarh": "Deogarh",
+    "keonjhar": "Kendujhar",
+    "khurda": "Khordha",
+    "sonepur": "Subarnapur",
+    "sonapur": "Subarnapur",
+    "jajapur": "Jajpur",
+    "berhampur": "Ganjam",
+    "brahmapur": "Ganjam",
+    "rourkela": "Sundargarh",
+    "bhubaneswar": "Khordha",
+    "paralakhemundi": "Gajapati",
+    "phulbani": "Kandhamal",
+    "bhawanipatna": "Kalahandi",
+    "baripada": "Mayurbhanj",
+    "chhatrapur": "Ganjam",
+}
+_BLOCK_TO_DISTRICT: dict[str, tuple[str, str]] = {}
+for _dist_obj in _ODISHA_GEO_CACHE.get("districts", []):
+    _dname = _dist_obj["name"]
+    for _blk in _dist_obj.get("blocks", []):
+        _BLOCK_TO_DISTRICT[_blk.lower()] = (_dname, _blk)
+    for _twn in _dist_obj.get("towns", []):
+        _BLOCK_TO_DISTRICT[_twn.lower()] = (_dname, _twn)
+_BLOCK_TO_DISTRICT.update(
+    {
+        "athgarh": ("Cuttack", "Athagarh"),
+        "athagad": ("Cuttack", "Athagarh"),
+        "choudwar": ("Cuttack", "Tangi-Choudwar"),
+        "chowdwar": ("Cuttack", "Tangi-Choudwar"),
+        "cuttack city": ("Cuttack", "Cuttack Municipal Corp (CMC)"),
+        "cuttack": ("Cuttack", "Cuttack Sadar"),
+        "bhubaneswar": ("Khordha", "Bhubaneswar"),
+        "rourkela": ("Sundargarh", "Rourkela Municipal Corp (RMC)"),
+        "berhampur": ("Ganjam", "Brahmapur Municipal Corp (BeMC)"),
+        "brahmapur": ("Ganjam", "Brahmapur Municipal Corp (BeMC)"),
+    }
+)
+
+
+def get_odisha_geo() -> dict[str, Any]:
+    """Return cached Odisha 30-district, 314-block dataset."""
+    return _ODISHA_GEO_CACHE
+
+
+def normalize_district(district: str | None) -> str | None:
+    """Resolve district name or alias to one of the 30 canonical Odisha districts."""
+    if not district:
+        return None
+    cleaned = district.strip()
+    if not cleaned:
+        return None
+    low = re.sub(r"\s+district$", "", cleaned.lower()).strip()
+    if low in _DISTRICT_ALIASES:
+        return _DISTRICT_ALIASES[low]
+    for alias, canon in _DISTRICT_ALIASES.items():
+        if alias in low:
+            return canon
+    if "&" in cleaned or "<" in cleaned or ">" in cleaned:
+        return cleaned
+    return cleaned.title()
+
+
+def resolve_structured_location(
+    district: str | None,
+    block: str | None,
+    village_ward: str | None,
+    fallback_area: str | None = None,
+) -> tuple[str, str, str, str]:
+    """Resolve (district, block, village_ward, ward_area) consistently for Odisha grid."""
+    canon_dist = normalize_district(district)
+    raw_block = (block or "").strip()
+    raw_area = (fallback_area or "").strip()
+    raw_village = (village_ward or "").strip()
+
+    if not canon_dist:
+        probe = (raw_block or raw_area).lower()
+        if probe in _BLOCK_TO_DISTRICT:
+            canon_dist, matched_blk = _BLOCK_TO_DISTRICT[probe]
+            if not raw_block:
+                raw_block = matched_blk
+        else:
+            inferred_dist = normalize_district(raw_area)
+            if inferred_dist and inferred_dist in ODISHA_DISTRICT_CENTERS:
+                canon_dist = inferred_dist
+            else:
+                canon_dist = "Cuttack"
+
+    if not raw_block:
+        if raw_area and raw_area.lower() != canon_dist.lower():
+            raw_block = raw_area
+        elif raw_area.lower() in _BLOCK_TO_DISTRICT:
+            raw_block = _BLOCK_TO_DISTRICT[raw_area.lower()][1]
+        else:
+            for d_obj in _ODISHA_GEO_CACHE.get("districts", []):
+                if d_obj["name"] == canon_dist and d_obj.get("blocks"):
+                    raw_block = d_obj["blocks"][0]
+                    break
+            if not raw_block:
+                raw_block = canon_dist
+
+    ward_area = raw_area or raw_block or canon_dist
+    if ward_area.lower() in {"athagarh", "athgarh", "athagad"} and canon_dist == "Cuttack":
+        ward_area = "Athagarh"
+    return canon_dist, raw_block, raw_village, ward_area
 
 # Canonical Cuttack district ward/block coordinates
 AREA_COORDINATES: dict[str, tuple[float, float]] = {
@@ -97,11 +240,16 @@ def normalize_area(area: str | None) -> str:
         "salipur": "Salipur",
         "niali": "Niali",
     }
-    return mapping.get(cleaned, area.strip().title() if area.strip() else "Athagarh")
+    raw_clean = area.strip()
+    if not raw_clean:
+        return "Athagarh"
+    if "&" in raw_clean or "<" in raw_clean or ">" in raw_clean:
+        return mapping.get(cleaned, raw_clean)
+    return mapping.get(cleaned, raw_clean.title())
 
 
-def get_area_coordinates(area: str, jitter: bool = True) -> tuple[float, float]:
-    """Return accurate GPS coordinates (lat, lon) for a district ward_area."""
+def get_area_coordinates(area: str, jitter: bool = True, district: str | None = None) -> tuple[float, float]:
+    """Return accurate GPS coordinates (lat, lon) for an Odisha ward/block or district."""
     canonical = normalize_area(area)
     rng = random.Random()
     if canonical in _SUB_CLUSTERS and jitter:
@@ -110,17 +258,26 @@ def get_area_coordinates(area: str, jitter: bool = True) -> tuple[float, float]:
             round(base_lat + rng.uniform(-0.0045, 0.0045), 6),
             round(base_lon + rng.uniform(-0.0045, 0.0045), 6),
         )
-    base_lat, base_lon = AREA_COORDINATES.get(canonical, AREA_COORDINATES["Athagarh"])
+    if canonical in AREA_COORDINATES:
+        base_lat, base_lon = AREA_COORDINATES[canonical]
+    else:
+        canon_dist = normalize_district(district) or normalize_district(area)
+        if not canon_dist and canonical.lower() in _BLOCK_TO_DISTRICT:
+            canon_dist = _BLOCK_TO_DISTRICT[canonical.lower()][0]
+        base_lat, base_lon = ODISHA_DISTRICT_CENTERS.get(
+            canon_dist or "Cuttack",
+            AREA_COORDINATES["Athagarh"],
+        )
     if jitter:
         return (
-            round(base_lat + rng.uniform(-0.005, 0.005), 6),
-            round(base_lon + rng.uniform(-0.005, 0.005), 6),
+            round(base_lat + rng.uniform(-0.008, 0.008), 6),
+            round(base_lon + rng.uniform(-0.008, 0.008), 6),
         )
     return base_lat, base_lon
 
 
 def init_db() -> None:
-    """Create database tables if missing and seed 65 realistic reports on first run."""
+    """Create database tables cleanly if missing (without auto-seeding dummy map pins)."""
     with get_db() as conn:
         conn.execute(
             """
@@ -131,6 +288,9 @@ def init_db() -> None:
                 risk_level TEXT NOT NULL,
                 scam_type TEXT NOT NULL,
                 ward_area TEXT NOT NULL,
+                district TEXT NOT NULL DEFAULT 'Cuttack',
+                block TEXT NOT NULL DEFAULT 'Athagarh',
+                village_ward TEXT NOT NULL DEFAULT '',
                 latitude REAL NOT NULL,
                 longitude REAL NOT NULL,
                 timestamp TEXT NOT NULL,
@@ -140,7 +300,7 @@ def init_db() -> None:
             """
         )
 
-        # Safe migration for existing databases created prior to source_type / resolved_ip
+        # Safe migration for existing databases created prior to source_type / resolved_ip / Odisha geo columns
         cols = {row["name"] for row in conn.execute("PRAGMA table_info(scam_reports)").fetchall()}
         if "source_type" not in cols:
             conn.execute(
@@ -149,6 +309,21 @@ def init_db() -> None:
         if "resolved_ip" not in cols:
             conn.execute(
                 "ALTER TABLE scam_reports ADD COLUMN resolved_ip TEXT DEFAULT NULL"
+            )
+        if "district" not in cols:
+            conn.execute(
+                "ALTER TABLE scam_reports ADD COLUMN district TEXT NOT NULL DEFAULT 'Cuttack'"
+            )
+        if "block" not in cols:
+            conn.execute(
+                "ALTER TABLE scam_reports ADD COLUMN block TEXT NOT NULL DEFAULT 'Athagarh'"
+            )
+            conn.execute(
+                "UPDATE scam_reports SET block = ward_area WHERE ward_area IS NOT NULL AND ward_area != ''"
+            )
+        if "village_ward" not in cols:
+            conn.execute(
+                "ALTER TABLE scam_reports ADD COLUMN village_ward TEXT NOT NULL DEFAULT ''"
             )
         conn.execute(
             """
@@ -165,10 +340,6 @@ def init_db() -> None:
             )
             """
         )
-
-        row = conn.execute("SELECT COUNT(*) AS cnt FROM scam_reports").fetchone()
-        if row["cnt"] == 0:
-            _seed_scam_reports(conn)
 
         triage_row = conn.execute("SELECT COUNT(*) AS cnt FROM triage_cases").fetchone()
         if triage_row["cnt"] == 0:
@@ -297,16 +468,38 @@ def _seed_scam_reports(conn: sqlite3.Connection) -> None:
         hours_ago = rng.randint(1, 240)
         mins_ago = rng.randint(0, 59)
         ts = (now - timedelta(hours=hours_ago, minutes=mins_ago)).strftime("%Y-%m-%d %H:%M:%S")
-        rows_to_insert.append((text, score, level, scam_type, area, lat, lon, ts, "BASELINE_ARCHIVE"))
+        dist, blk, vill, ward_compat = resolve_structured_location("Cuttack", area, "", area)
+        rows_to_insert.append((text, score, level, scam_type, ward_compat, dist, blk, vill, lat, lon, ts, "BASELINE_ARCHIVE"))
 
     conn.executemany(
         """
         INSERT INTO scam_reports
-            (input_text, risk_score, risk_level, scam_type, ward_area, latitude, longitude, timestamp, source_type)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (input_text, risk_score, risk_level, scam_type, ward_area, district, block, village_ward, latitude, longitude, timestamp, source_type)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         rows_to_insert,
     )
+
+
+def load_demo_scam_reports() -> dict[str, Any]:
+    """Manually insert the 65 sample district baseline records on demand."""
+    with get_db() as conn:
+        existing = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM scam_reports WHERE source_type = 'BASELINE_ARCHIVE'"
+        ).fetchone()
+        existing_count = int(existing["cnt"] or 0)
+        if existing_count > 0:
+            return {
+                "inserted_count": 0,
+                "existing_demo_count": existing_count,
+                "already_loaded": True,
+            }
+        _seed_scam_reports(conn)
+    return {
+        "inserted_count": 65,
+        "existing_demo_count": 65,
+        "already_loaded": False,
+    }
 
 
 def insert_scam_report(
@@ -319,14 +512,23 @@ def insert_scam_report(
     longitude: float | None = None,
     source_type: str = "LIVE_FIELD",
     resolved_ip: str | None = None,
+    district: str | None = None,
+    block: str | None = None,
+    village_ward: str | None = None,
 ) -> dict[str, Any]:
     """Save a new scam scan report using live device coordinates when provided."""
-    canonical_area = normalize_area(ward_area)
+    resolved_dist, resolved_blk, resolved_vill, compat_area = resolve_structured_location(
+        district=district,
+        block=block,
+        village_ward=village_ward,
+        fallback_area=ward_area,
+    )
+    canonical_area = compat_area if compat_area else normalize_area(ward_area)
     if latitude is not None and longitude is not None:
         lat = round(float(latitude), 6)
         lon = round(float(longitude), 6)
     else:
-        lat, lon = get_area_coordinates(canonical_area, jitter=True)
+        lat, lon = get_area_coordinates(canonical_area, jitter=True, district=resolved_dist)
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     allowed_sources = {"LIVE_FIELD", "BASELINE_ARCHIVE", "LIVE_THREAT_FEED"}
     resolved_source = source_type if source_type in allowed_sources else "LIVE_FIELD"
@@ -335,10 +537,24 @@ def insert_scam_report(
         cur = conn.execute(
             """
             INSERT INTO scam_reports
-                (input_text, risk_score, risk_level, scam_type, ward_area, latitude, longitude, timestamp, source_type, resolved_ip)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (input_text, risk_score, risk_level, scam_type, ward_area, district, block, village_ward, latitude, longitude, timestamp, source_type, resolved_ip)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (input_text, risk_score, risk_level, scam_type, canonical_area, lat, lon, ts, resolved_source, resolved_ip),
+            (
+                input_text,
+                risk_score,
+                risk_level,
+                scam_type,
+                canonical_area,
+                resolved_dist,
+                resolved_blk,
+                resolved_vill,
+                lat,
+                lon,
+                ts,
+                resolved_source,
+                resolved_ip,
+            ),
         )
         new_id = cur.lastrowid
 
@@ -349,6 +565,9 @@ def insert_scam_report(
         "risk_level": risk_level,
         "scam_type": scam_type,
         "ward_area": canonical_area,
+        "district": resolved_dist,
+        "block": resolved_blk,
+        "village_ward": resolved_vill,
         "latitude": lat,
         "longitude": lon,
         "timestamp": ts,
@@ -384,7 +603,13 @@ def insert_live_threat_feeds(entries: list[dict[str, Any]]) -> int:
                 continue
             existing.add(url_text)
             area = normalize_area(entry.get("ward_area", "Cuttack City"))
-            lat, lon = get_area_coordinates(area, jitter=True)
+            dist, blk, vill, _ = resolve_structured_location(
+                entry.get("district"),
+                entry.get("block"),
+                entry.get("village_ward"),
+                area,
+            )
+            lat, lon = get_area_coordinates(area, jitter=True, district=dist)
             rows_to_add.append(
                 (
                     url_text,
@@ -392,6 +617,9 @@ def insert_live_threat_feeds(entries: list[dict[str, Any]]) -> int:
                     "HIGH_RISK",
                     str(entry.get("scam_type", "Live Global Phishing Feed")),
                     area,
+                    dist,
+                    blk,
+                    vill,
                     lat,
                     lon,
                     ts,
@@ -403,8 +631,8 @@ def insert_live_threat_feeds(entries: list[dict[str, Any]]) -> int:
             conn.executemany(
                 """
                 INSERT INTO scam_reports
-                    (input_text, risk_score, risk_level, scam_type, ward_area, latitude, longitude, timestamp, source_type, resolved_ip)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (input_text, risk_score, risk_level, scam_type, ward_area, district, block, village_ward, latitude, longitude, timestamp, source_type, resolved_ip)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 rows_to_add,
             )
@@ -412,31 +640,41 @@ def insert_live_threat_feeds(entries: list[dict[str, Any]]) -> int:
     return inserted
 
 
-def get_heatmap_data(limit: int = 200, source_filter: str | None = None) -> dict[str, Any]:
-    """Fetch recent scam reports and area-wise statistics for the district dashboard."""
-    where_clause = ""
-    params: tuple[Any, ...] = ()
-    if source_filter in {"LIVE_FIELD", "BASELINE_ARCHIVE", "LIVE_THREAT_FEED"}:
-        where_clause = "WHERE source_type = ?"
-        params = (source_filter,)
+def get_heatmap_data(
+    limit: int = 200,
+    source_filter: str | None = None,
+    district_filter: str | None = None,
+) -> dict[str, Any]:
+    """Fetch recent scam reports and state-wide district/block/village statistics."""
+    resolved_filter = (
+        source_filter if source_filter in {"LIVE_FIELD", "BASELINE_ARCHIVE", "LIVE_THREAT_FEED"} else None
+    )
+    resolved_district = (
+        normalize_district(district_filter)
+        if district_filter and district_filter.strip().upper() != "ALL"
+        else None
+    )
 
     with get_db() as conn:
         reports_rows = conn.execute(
-            f"""
+            """
             SELECT id, input_text, risk_score, risk_level, scam_type,
-                   ward_area, latitude, longitude, timestamp, source_type
+                   ward_area, district, block, village_ward,
+                   latitude, longitude, timestamp, source_type
             FROM scam_reports
-            {where_clause}
+            WHERE (? IS NULL OR source_type = ?)
+              AND (? IS NULL OR LOWER(district) = LOWER(?))
             ORDER BY timestamp DESC, id DESC
             LIMIT ?
             """,
-            (*params, limit),
+            (resolved_filter, resolved_filter, resolved_district, resolved_district, limit),
         ).fetchall()
 
         area_rows = conn.execute(
-            f"""
+            """
             SELECT
                 ward_area,
+                district,
                 COUNT(*) AS total_count,
                 SUM(CASE WHEN risk_level = 'HIGH_RISK' THEN 1 ELSE 0 END) AS high_risk_count,
                 SUM(CASE WHEN risk_level = 'SUSPICIOUS' THEN 1 ELSE 0 END) AS suspicious_count,
@@ -445,36 +683,98 @@ def get_heatmap_data(limit: int = 200, source_filter: str | None = None) -> dict
                 AVG(latitude) AS avg_lat,
                 AVG(longitude) AS avg_lon
             FROM scam_reports
-            {where_clause}
-            GROUP BY ward_area
+            WHERE (? IS NULL OR source_type = ?)
+              AND (? IS NULL OR LOWER(district) = LOWER(?))
+            GROUP BY ward_area, district
             ORDER BY total_count DESC
             """,
-            params,
+            (resolved_filter, resolved_filter, resolved_district, resolved_district),
+        ).fetchall()
+
+        district_rows = conn.execute(
+            """
+            SELECT
+                district,
+                COUNT(*) AS total_count,
+                SUM(CASE WHEN risk_level = 'HIGH_RISK' THEN 1 ELSE 0 END) AS high_risk_count,
+                AVG(latitude) AS avg_lat,
+                AVG(longitude) AS avg_lon
+            FROM scam_reports
+            WHERE (? IS NULL OR source_type = ?)
+              AND (? IS NULL OR LOWER(district) = LOWER(?))
+            GROUP BY district
+            ORDER BY total_count DESC
+            """,
+            (resolved_filter, resolved_filter, resolved_district, resolved_district),
+        ).fetchall()
+
+        block_rows = conn.execute(
+            """
+            SELECT
+                district,
+                block,
+                COUNT(*) AS total_count,
+                SUM(CASE WHEN risk_level = 'HIGH_RISK' THEN 1 ELSE 0 END) AS high_risk_count,
+                AVG(latitude) AS avg_lat,
+                AVG(longitude) AS avg_lon
+            FROM scam_reports
+            WHERE (? IS NULL OR source_type = ?)
+              AND (? IS NULL OR LOWER(district) = LOWER(?))
+              AND block IS NOT NULL AND TRIM(block) != ''
+            GROUP BY district, block
+            ORDER BY total_count DESC
+            LIMIT 25
+            """,
+            (resolved_filter, resolved_filter, resolved_district, resolved_district),
+        ).fetchall()
+
+        village_rows = conn.execute(
+            """
+            SELECT
+                district,
+                block,
+                village_ward,
+                COUNT(*) AS total_count,
+                SUM(CASE WHEN risk_level = 'HIGH_RISK' THEN 1 ELSE 0 END) AS high_risk_count,
+                AVG(latitude) AS avg_lat,
+                AVG(longitude) AS avg_lon
+            FROM scam_reports
+            WHERE (? IS NULL OR source_type = ?)
+              AND (? IS NULL OR LOWER(district) = LOWER(?))
+              AND village_ward IS NOT NULL AND TRIM(village_ward) != ''
+            GROUP BY district, block, village_ward
+            ORDER BY total_count DESC
+            LIMIT 20
+            """,
+            (resolved_filter, resolved_filter, resolved_district, resolved_district),
         ).fetchall()
 
         scam_type_rows = conn.execute(
-            f"""
+            """
             SELECT scam_type, COUNT(*) AS count
             FROM scam_reports
-            {where_clause + ' AND' if where_clause else 'WHERE'} risk_level != 'SAFE'
+            WHERE (? IS NULL OR source_type = ?)
+              AND (? IS NULL OR LOWER(district) = LOWER(?))
+              AND risk_level != 'SAFE'
             GROUP BY scam_type
             ORDER BY count DESC
             LIMIT 10
             """,
-            params,
+            (resolved_filter, resolved_filter, resolved_district, resolved_district),
         ).fetchall()
 
         totals = conn.execute(
-            f"""
+            """
             SELECT
                 COUNT(*) AS total_reports,
                 SUM(CASE WHEN risk_level = 'HIGH_RISK' THEN 1 ELSE 0 END) AS high_risk_total,
                 SUM(CASE WHEN risk_level = 'SUSPICIOUS' THEN 1 ELSE 0 END) AS suspicious_total,
                 SUM(CASE WHEN risk_level = 'SAFE' THEN 1 ELSE 0 END) AS safe_total
             FROM scam_reports
-            {where_clause}
+            WHERE (? IS NULL OR source_type = ?)
+              AND (? IS NULL OR LOWER(district) = LOWER(?))
             """,
-            params,
+            (resolved_filter, resolved_filter, resolved_district, resolved_district),
         ).fetchone()
 
         source_totals = conn.execute(
@@ -498,6 +798,7 @@ def get_heatmap_data(limit: int = 200, source_filter: str | None = None) -> dict
             center_lon = round(float(row["avg_lon"] or 85.6264), 6)
         area_counts[area_name] = {
             "ward_area": area_name,
+            "district": row["district"],
             "total": row["total_count"],
             "high_risk": row["high_risk_count"],
             "suspicious": row["suspicious_count"],
@@ -506,6 +807,40 @@ def get_heatmap_data(limit: int = 200, source_filter: str | None = None) -> dict
             "center_lat": center_lat,
             "center_lon": center_lon,
         }
+
+    district_counts = [
+        {
+            "district": r["district"],
+            "total": r["total_count"],
+            "high_risk": r["high_risk_count"],
+            "center_lat": round(float(ODISHA_DISTRICT_CENTERS.get(r["district"], (r["avg_lat"] or 20.9517, r["avg_lon"] or 85.0985))[0]), 6),
+            "center_lon": round(float(ODISHA_DISTRICT_CENTERS.get(r["district"], (r["avg_lat"] or 20.9517, r["avg_lon"] or 85.0985))[1]), 6),
+        }
+        for r in district_rows
+    ]
+    block_counts = [
+        {
+            "district": r["district"],
+            "block": r["block"],
+            "total": r["total_count"],
+            "high_risk": r["high_risk_count"],
+            "center_lat": round(float(r["avg_lat"] or 20.9517), 6),
+            "center_lon": round(float(r["avg_lon"] or 85.0985), 6),
+        }
+        for r in block_rows
+    ]
+    village_counts = [
+        {
+            "district": r["district"],
+            "block": r["block"],
+            "village_ward": r["village_ward"],
+            "total": r["total_count"],
+            "high_risk": r["high_risk_count"],
+            "center_lat": round(float(r["avg_lat"] or 20.9517), 6),
+            "center_lon": round(float(r["avg_lon"] or 85.0985), 6),
+        }
+        for r in village_rows
+    ]
 
     return {
         "summary": {
@@ -518,6 +853,9 @@ def get_heatmap_data(limit: int = 200, source_filter: str | None = None) -> dict
             "live_feed_count": source_totals["live_feed_count"] or 0,
         },
         "area_counts": area_counts,
+        "district_counts": district_counts,
+        "block_counts": block_counts,
+        "village_counts": village_counts,
         "top_scam_types": [dict(r) for r in scam_type_rows],
         "reports": reports,
     }
@@ -655,7 +993,7 @@ def build_network_graph(limit: int = 120) -> dict[str, Any]:
                 "id": node_id,
                 "label": label,
                 "group": group,
-                "title": title,
+                "title": html.escape(title, quote=True),
                 "value": weight,
             }
 

@@ -1,0 +1,219 @@
+{
+  "state": "Odisha",
+  "center": [20.9517, 85.0985],
+  "default_zoom": 7,
+  "total_districts": 30,
+  "total_blocks": 314,
+  "districts": [
+    {
+      "name": "Angul",
+      "headquarters": "Angul",
+      "center": [20.8409, 85.1016],
+      "blocks": ["Angul", "Athamallik", "Banarpal", "Chhendipada", "Kaniha", "Kishorenagar", "Pallahara", "Talcher"],
+      "towns": ["Angul Municipality", "Talcher Municipality", "Athamallik NAC"]
+    },
+    {
+      "name": "Balangir",
+      "headquarters": "Balangir",
+      "center": [20.7011, 83.4846],
+      "blocks": ["Agalpur", "Balangir", "Bangomunda", "Belpada", "Deogaon", "Gudvella", "Khaprakhol", "Loisingha", "Muribahal", "Patnagarh", "Puintala", "Saintala", "Titilagarh", "Turekela"],
+      "towns": ["Balangir Municipality", "Titilagarh Municipality", "Patnagarh NAC", "Kantabanji NAC", "Tusura NAC"]
+    },
+    {
+      "name": "Balasore",
+      "headquarters": "Balasore",
+      "center": [21.4934, 86.9135],
+      "blocks": ["Bahanaga", "Balasore", "Baliapal", "Basta", "Bhograi", "Jaleswar", "Khaira", "Nilgiri", "Oupada", "Remuna", "Simulia", "Soro"],
+      "towns": ["Balasore Municipality", "Jaleswar Municipality", "Soro Municipality", "Nilgiri NAC"]
+    },
+    {
+      "name": "Bargarh",
+      "headquarters": "Bargarh",
+      "center": [21.3359, 83.619],
+      "blocks": ["Ambabhona", "Attabira", "Barapali", "Bargarh", "Bhatli", "Bheden", "Bijepur", "Gaisilet", "Jharbandh", "Padampur", "Paikamal", "Sohela"],
+      "towns": ["Bargarh Municipality", "Barapali NAC", "Padampur NAC", "Attabira NAC", "Bijepur NAC"]
+    },
+    {
+      "name": "Bhadrak",
+      "headquarters": "Bhadrak",
+      "center": [21.0574, 86.4963],
+      "blocks": ["Banta", "Basudevpur", "Bhadrak", "Bhandaripokhari", "Chandabali", "Dhamnagar", "Tihidi"],
+      "towns": ["Bhadrak Municipality", "Basudevpur Municipality", "Chandabali NAC", "Dhamnagar NAC"]
+    },
+    {
+      "name": "Boudh",
+      "headquarters": "Boudh",
+      "center": [20.8367, 84.3249],
+      "blocks": ["Boudh", "Harbhanga", "Kantamal"],
+      "towns": ["Boudhgarh NAC"]
+    },
+    {
+      "name": "Cuttack",
+      "headquarters": "Cuttack",
+      "center": [20.4625, 85.883],
+      "blocks": ["Athagarh", "Banki", "Banki-Damapara", "Baramba", "Baranga", "Cuttack Sadar", "Kantapara", "Mahanga", "Narasinghpur", "Niali", "Nischintakoili", "Salipur", "Tangi-Choudwar", "Tigiria"],
+      "towns": ["Cuttack Municipal Corp (CMC)", "Choudwar Municipality", "Athagarh NAC", "Banki NAC"]
+    },
+    {
+      "name": "Deogarh",
+      "headquarters": "Deogarh",
+      "center": [21.5364, 84.7289],
+      "blocks": ["Barkote", "Reamal", "Tileibani"],
+      "towns": ["Deogarh Municipality"]
+    },
+    {
+      "name": "Dhenkanal",
+      "headquarters": "Dhenkanal",
+      "center": [20.659, 85.5985],
+      "blocks": ["Bhuban", "Dhenkanal Sadar", "Gondia", "Hindol", "Kamakhyanagar", "Kankadahad", "Odapada", "Parjang"],
+      "towns": ["Dhenkanal Municipality", "Bhuban NAC", "Kamakhyanagar NAC", "Hindol NAC"]
+    },
+    {
+      "name": "Gajapati",
+      "headquarters": "Paralakhemundi",
+      "center": [18.7819, 84.0884],
+      "blocks": ["Gosani", "Gumma", "Kasinagar", "Mohana", "Nuagada", "R. Udayagiri", "Rayagada"],
+      "towns": ["Paralakhemundi Municipality", "Kasinagar NAC"]
+    },
+    {
+      "name": "Ganjam",
+      "headquarters": "Chhatrapur",
+      "center": [19.3547, 84.9869],
+      "blocks": ["Asika", "Beguniapada", "Belaguntha", "Bhanjanagar", "Buguda", "Chatrapur", "Chikiti", "Dharakote", "Digapahandi", "Ganjam", "Hinjilicut", "Jagannath Prasad", "Kabisuryanagar", "Khallikote", "Kukudakhandi", "Patrapur", "Polasara", "Purushottampur", "Rangeilunda", "Sanakhemundi", "Sheragada", "Sorada"],
+      "towns": ["Brahmapur Municipal Corp (BeMC)", "Chhatrapur NAC", "Hinjilicut Municipality", "Asika NAC", "Bhanjanagar NAC", "Gopalpur NAC"]
+    },
+    {
+      "name": "Jagatsinghpur",
+      "headquarters": "Jagatsinghpur",
+      "center": [20.2546, 86.171],
+      "blocks": ["Balikuda", "Biridi", "Erasama", "Jagatsinghpur", "Kujang", "Naugaon", "Raghunathpur", "Tirtol"],
+      "towns": ["Jagatsinghpur Municipality", "Paradip Municipality"]
+    },
+    {
+      "name": "Jajpur",
+      "headquarters": "Panikoili / Jajpur",
+      "center": [20.8482, 86.3377],
+      "blocks": ["Badachana", "Bari", "Binjharpur", "Danagadi", "Dasarathpur", "Dharmasala", "Jajpur", "Korei", "Rasulpur", "Sukinda"],
+      "towns": ["Jajpur Municipality", "Vyasanagar Municipality", "Kalinga Nagar"]
+    },
+    {
+      "name": "Jharsuguda",
+      "headquarters": "Jharsuguda",
+      "center": [21.8554, 84.0062],
+      "blocks": ["Jharsuguda", "Kirmira", "Kolabira", "Laikera", "Lakhanpur"],
+      "towns": ["Jharsuguda Municipality", "Brajarajnagar Municipality", "Belpahar Municipality"]
+    },
+    {
+      "name": "Kalahandi",
+      "headquarters": "Bhawanipatna",
+      "center": [19.9073, 83.1645],
+      "blocks": ["Bhawanipatna", "Dharamgarh", "Golamunda", "Jayapatna", "Junagarh", "Kalampur", "Karlamunda", "Kesinga", "Kokasara", "Lanjigarh", "Madanpur Rampur", "Narla", "Thuamul Rampur"],
+      "towns": ["Bhawanipatna Municipality", "Junagarh NAC", "Kesinga NAC", "Dharamgarh NAC"]
+    },
+    {
+      "name": "Kandhamal",
+      "headquarters": "Phulbani",
+      "center": [20.4793, 84.2345],
+      "blocks": ["Baliguda", "Chakapad", "Daringbadi", "G. Udayagiri", "K. Nuagaon", "Khajuripada", "Kotagarh", "Phiringia", "Phulbani", "Raikia", "Tikabali", "Tumudibandha"],
+      "towns": ["Phulbani Municipality", "G. Udayagiri NAC", "Baliguda NAC"]
+    },
+    {
+      "name": "Kendrapara",
+      "headquarters": "Kendrapara",
+      "center": [20.5019, 86.4184],
+      "blocks": ["Aul", "Derabish", "Garadpur", "Kendrapara", "Mahakalapada", "Marsaghai", "Pattamundai", "Rajkanika", "Rajnagar"],
+      "towns": ["Kendrapara Municipality", "Pattamundai Municipality"]
+    },
+    {
+      "name": "Kendujhar",
+      "headquarters": "Kendujhar",
+      "center": [21.6289, 85.5817],
+      "blocks": ["Anandapur", "Bansapal", "Champua", "Ghasipura", "Ghatgaon", "Harichandanpur", "Hatadihi", "Jhumpura", "Joda", "Kendujhar Sadar", "Patna", "Saharpada", "Telkoi"],
+      "towns": ["Kendujhar Municipality", "Barbil Municipality", "Joda Municipality", "Anandapur Municipality", "Champua NAC"]
+    },
+    {
+      "name": "Khordha",
+      "headquarters": "Khordha",
+      "center": [20.1862, 85.6223],
+      "blocks": ["Balianta", "Balipatna", "Banapur", "Begunia", "Bhubaneswar", "Bolagarh", "Chilika", "Jatni", "Khordha", "Tangi"],
+      "towns": ["Bhubaneswar Municipal Corp (BMC)", "Khordha Municipality", "Jatni Municipality", "Banapur NAC", "Balugaon NAC"]
+    },
+    {
+      "name": "Koraput",
+      "headquarters": "Koraput",
+      "center": [18.8135, 82.7123],
+      "blocks": ["Bandhugaon", "Boipariguda", "Borigumma", "Dasamantapur", "Jeypore", "Koraput", "Kotpad", "Kundura", "Lamtaput", "Laxmipur", "Nandapur", "Narayanpatna", "Pottangi", "Semiliguda"],
+      "towns": ["Jeypore Municipality", "Koraput Municipality", "Sunabeda Municipality", "Kotpad NAC"]
+    },
+    {
+      "name": "Malkangiri",
+      "headquarters": "Malkangiri",
+      "center": [18.3436, 81.8825],
+      "blocks": ["Chitrakonda", "Kalimela", "Khairaput", "Korukonda", "Malkangiri", "Mathili", "Podia"],
+      "towns": ["Malkangiri Municipality", "Balimela NAC"]
+    },
+    {
+      "name": "Mayurbhanj",
+      "headquarters": "Baripada",
+      "center": [21.9319, 86.7466],
+      "blocks": ["Badasahi", "Bahalda", "Bangriposi", "Baripada", "Betnoti", "Bijatala", "Bisoi", "Gopabandhunagar", "Jamda", "Jashipur", "Kaptipada", "Karanjia", "Khunta", "Kuliana", "Kusumi", "Morada", "Rairangpur", "Raruan", "Rasgovindpur", "Samakhunta", "Saraskana", "Sukruli", "Suliapada", "Thakurmunda", "Tiring", "Udala"],
+      "towns": ["Baripada Municipality", "Rairangpur Municipality", "Karanjia NAC", "Udala NAC"]
+    },
+    {
+      "name": "Nabarangpur",
+      "headquarters": "Nabarangpur",
+      "center": [19.231, 82.5483],
+      "blocks": ["Chandahandi", "Dabugam", "Jharigam", "Kosagumuda", "Nabarangpur", "Nandahandi", "Papadahandi", "Raighar", "Tentulikhunti", "Umerkote"],
+      "towns": ["Nabarangpur Municipality", "Umerkote Municipality"]
+    },
+    {
+      "name": "Nayagarh",
+      "headquarters": "Nayagarh",
+      "center": [20.1235, 85.0985],
+      "blocks": ["Bhapur", "Dasapalla", "Gania", "Khandapada", "Nayagarh", "Nuagaon", "Odagaon", "Ranapur"],
+      "towns": ["Nayagarh Municipality", "Khandapada NAC", "Dasapalla NAC", "Ranapur NAC", "Odagaon NAC"]
+    },
+    {
+      "name": "Nuapada",
+      "headquarters": "Nuapada",
+      "center": [20.8065, 82.5364],
+      "blocks": ["Boden", "Khariar", "Komna", "Nuapada", "Sinapali"],
+      "towns": ["Nuapada NAC", "Khariar NAC", "Khariar Road NAC"]
+    },
+    {
+      "name": "Puri",
+      "headquarters": "Puri",
+      "center": [19.8135, 85.8312],
+      "blocks": ["Astaranga", "Brahmagiri", "Delang", "Gop", "Kakatpur", "Kanas", "Krushnaprasad", "Nimapara", "Pipili", "Puri Sadar", "Satyabadi"],
+      "towns": ["Puri Municipality", "Konark NAC", "Nimapara NAC", "Pipili NAC"]
+    },
+    {
+      "name": "Rayagada",
+      "headquarters": "Rayagada",
+      "center": [19.1712, 83.4163],
+      "blocks": ["Bissam Cuttack", "Chandrapur", "Gunupur", "Kalyansinghpur", "Kashipur", "Kolnara", "Kothagarh", "Muniguda", "Padmapur", "Ramanaguda", "Rayagada"],
+      "towns": ["Rayagada Municipality", "Gunupur Municipality", "Gudari NAC"]
+    },
+    {
+      "name": "Sambalpur",
+      "headquarters": "Sambalpur",
+      "center": [21.4669, 83.9812],
+      "blocks": ["Bamra", "Dhankauda", "Jamankira", "Jujomura", "Kuchinda", "Maneswar", "Naktideul", "Rairakhol", "Rengali"],
+      "towns": ["Sambalpur Municipal Corp (SMC)", "Kuchinda NAC", "Rairakhol NAC", "Burla", "Hirakud"]
+    },
+    {
+      "name": "Subarnapur",
+      "headquarters": "Sonepur",
+      "center": [20.8336, 83.9163],
+      "blocks": ["Binka", "Biramaharajpur", "Dunguripali", "Sonepur", "Tarbha", "Ulunda"],
+      "towns": ["Sonepur Municipality", "Binka NAC", "Tarbha NAC"]
+    },
+    {
+      "name": "Sundargarh",
+      "headquarters": "Sundargarh",
+      "center": [22.1167, 84.0306],
+      "blocks": ["Balisankara", "Bargaon", "Bisra", "Bonaigarh", "Gurundia", "Hemgir", "Koida", "Kuarmunda", "Kutra", "Lahunipara", "Lathikata", "Lephripara", "Nuagaon", "Rajgangpur", "Subdega", "Sundargarh", "Tangarpali"],
+      "towns": ["Rourkela Municipal Corp (RMC)", "Sundargarh Municipality", "Rajgangpur Municipality", "Biramitrapur Municipality"]
+    }
+  ]
+}

@@ -23,6 +23,11 @@ data class ThreatLogEntry(
     val matchedRule: String,
     val createdAtMillis: Long,
     val syncState: SyncState,
+    val capturedLatitude: Double? = null,
+    val capturedLongitude: Double? = null,
+    val capturedArea: String? = null,
+    val locationProvider: String? = null,
+    val httpStatusCode: Int? = null,
     val reportId: Int? = null,
     val riskLevel: String? = null,
     val riskScore: Int? = null,
@@ -36,7 +41,7 @@ data class ThreatLogEntry(
 
 /**
  * Thread-safe local store backed by SharedPreferences and StateFlow so both
- * background listener callbacks and MainActivity reflect real-time threat telemetry.
+ * background listener broadcasts and MainActivity display live threat verification logs.
  */
 object SentinelLogStore {
 
@@ -59,12 +64,23 @@ object SentinelLogStore {
         }
     }
 
+    fun reloadFromStorage(context: Context) {
+        init(context)
+        synchronized(lock) {
+            _logs.value = readFromPrefs()
+        }
+    }
+
     fun recordPending(
         context: Context,
         channel: MonitoredChannel,
         packageName: String,
         capturedText: String,
-        matchedRule: String
+        matchedRule: String,
+        capturedLatitude: Double?,
+        capturedLongitude: Double?,
+        capturedArea: String,
+        locationProvider: String?
     ): String {
         init(context)
         val localId = UUID.randomUUID().toString()
@@ -75,7 +91,11 @@ object SentinelLogStore {
             capturedText = capturedText.take(320),
             matchedRule = matchedRule,
             createdAtMillis = System.currentTimeMillis(),
-            syncState = SyncState.PENDING
+            syncState = SyncState.PENDING,
+            capturedLatitude = capturedLatitude,
+            capturedLongitude = capturedLongitude,
+            capturedArea = capturedArea,
+            locationProvider = locationProvider
         )
         synchronized(lock) {
             val updated = (listOf(entry) + _logs.value).take(MAX_LOG_ENTRIES)
@@ -91,6 +111,7 @@ object SentinelLogStore {
                 if (item.localId == localId) {
                     item.copy(
                         syncState = SyncState.PINNED,
+                        httpStatusCode = result.httpStatusCode,
                         reportId = result.id,
                         riskLevel = result.riskLevel,
                         riskScore = result.riskScore,
@@ -166,6 +187,11 @@ object SentinelLogStore {
             put("matchedRule", entry.matchedRule)
             put("createdAtMillis", entry.createdAtMillis)
             put("syncState", entry.syncState.name)
+            entry.capturedLatitude?.let { put("capturedLatitude", it) }
+            entry.capturedLongitude?.let { put("capturedLongitude", it) }
+            entry.capturedArea?.let { put("capturedArea", it) }
+            entry.locationProvider?.let { put("locationProvider", it) }
+            entry.httpStatusCode?.let { put("httpStatusCode", it) }
             entry.reportId?.let { put("reportId", it) }
             entry.riskLevel?.let { put("riskLevel", it) }
             entry.riskScore?.let { put("riskScore", it) }
@@ -189,6 +215,11 @@ object SentinelLogStore {
             matchedRule = obj.optString("matchedRule", ""),
             createdAtMillis = obj.optLong("createdAtMillis", 0L),
             syncState = syncState,
+            capturedLatitude = if (obj.has("capturedLatitude")) obj.optDouble("capturedLatitude") else null,
+            capturedLongitude = if (obj.has("capturedLongitude")) obj.optDouble("capturedLongitude") else null,
+            capturedArea = obj.optString("capturedArea").takeIf { it.isNotEmpty() },
+            locationProvider = obj.optString("locationProvider").takeIf { it.isNotEmpty() },
+            httpStatusCode = if (obj.has("httpStatusCode")) obj.optInt("httpStatusCode") else null,
             reportId = if (obj.has("reportId")) obj.optInt("reportId") else null,
             riskLevel = obj.optString("riskLevel").takeIf { it.isNotEmpty() },
             riskScore = if (obj.has("riskScore")) obj.optInt("riskScore") else null,

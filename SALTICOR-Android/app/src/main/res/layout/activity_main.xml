@@ -451,6 +451,26 @@
                 android:textSize="11sp"
                 android:textStyle="bold" />
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSimulateScam"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:backgroundTint="@color/risk_high_bg"
+                android:minWidth="0dp"
+                android:minHeight="32dp"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="4dp"
+                android:text="@string/btn_simulate_scam"
+                android:textAllCaps="false"
+                android:textColor="@color/risk_high"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                app:cornerRadius="8dp"
+                app:strokeColor="@color/risk_high"
+                app:strokeWidth="1dp" />
+
             <TextView
                 android:id="@+id/btnClearLogs"
                 android:layout_width="wrap_content"
@@ -464,6 +484,21 @@
                 android:textStyle="bold"
                 android:visibility="gone" />
         </LinearLayout>
+
+        <!-- Live Broadcast Telemetry Strip -->
+        <TextView
+            android:id="@+id/tvLiveBroadcastBanner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/bg_pill_cyan"
+            android:fontFamily="monospace"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="8dp"
+            android:textColor="@color/accent_cyan"
+            android:textSize="11sp"
+            android:visibility="gone"
+            tools:text="LIVE BROADCAST: 200 OK - PINNED TO MAP • 20.528314, 85.626402" />
 
         <!-- Empty Log Placeholder -->
         <LinearLayout

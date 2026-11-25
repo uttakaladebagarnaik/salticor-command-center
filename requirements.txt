@@ -8,3 +8,4 @@ python-dotenv
 requests
 python-whois
 qrcode[pil]
+slowapi

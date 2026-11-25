@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit
 
 data class ScanApiResult(
     val id: Int,
+    val httpStatusCode: Int,
     val wardArea: String,
     val latitude: Double,
     val longitude: Double,
@@ -47,10 +48,12 @@ object ThreatApiClient {
         text: String,
         latitude: Double?,
         longitude: Double?,
+        area: String = AREA_LIVE_SENTINEL,
         onSuccess: (ScanApiResult) -> Unit,
         onError: (String) -> Unit
     ) {
-        val payload = buildRequestPayload(text, latitude, longitude)
+        val resolvedArea = area.trim().ifEmpty { AREA_LIVE_SENTINEL }
+        val payload = buildRequestPayload(text, latitude, longitude, resolvedArea)
         val requestBody = payload.toString().toRequestBody(JSON_MEDIA_TYPE)
         val request = Request.Builder()
             .url(SCAN_ENDPOINT)
@@ -60,21 +63,25 @@ object ThreatApiClient {
 
         httpClient.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                onError(e.message ?: "Network error reaching SALTICOR Command Center")
+                val detail = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                onError("Network Error: $detail")
             }
 
             override fun onResponse(call: Call, response: Response) {
                 response.use { res ->
                     val rawBody = res.body?.string().orEmpty()
                     if (!res.isSuccessful) {
-                        onError("HTTP ${res.code}: ${rawBody.take(120)}")
+                        val reason = res.message.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
+                        val bodySnippet = rawBody.trim().take(140)
+                        val detail = if (bodySnippet.isNotEmpty()) ": $bodySnippet" else ""
+                        onError("HTTP ${res.code}$reason$detail")
                         return
                     }
                     try {
-                        val parsed = parseScanResponse(rawBody)
+                        val parsed = parseScanResponse(rawBody, res.code)
                         onSuccess(parsed)
                     } catch (ex: Exception) {
-                        onError("Invalid API response: ${ex.message}")
+                        onError("HTTP ${res.code} Parse Error: ${ex.message}")
                     }
                 }
             }
@@ -84,8 +91,10 @@ object ThreatApiClient {
     internal fun buildRequestPayload(
         text: String,
         latitude: Double?,
-        longitude: Double?
+        longitude: Double?,
+        area: String = AREA_LIVE_SENTINEL
     ): JSONObject {
+        val resolvedArea = area.trim().ifEmpty { AREA_LIVE_SENTINEL }
         return JSONObject().apply {
             put("text", text)
             if (latitude != null && longitude != null &&
@@ -97,14 +106,15 @@ object ThreatApiClient {
                 put("latitude", JSONObject.NULL)
                 put("longitude", JSONObject.NULL)
             }
-            put("area", AREA_LIVE_SENTINEL)
+            put("area", resolvedArea)
         }
     }
 
-    internal fun parseScanResponse(rawJson: String): ScanApiResult {
+    internal fun parseScanResponse(rawJson: String, httpStatusCode: Int = 200): ScanApiResult {
         val json = JSONObject(rawJson)
         return ScanApiResult(
             id = json.optInt("id", 0),
+            httpStatusCode = httpStatusCode,
             wardArea = json.optString("ward_area", AREA_LIVE_SENTINEL),
             latitude = json.optDouble("latitude", 0.0),
             longitude = json.optDouble("longitude", 0.0),

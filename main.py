@@ -7,24 +7,32 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+import hmac
 import html
+import json
+import os
 from pathlib import Path
 import tempfile
 from typing import Any
+from urllib.parse import parse_qs
 
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(dotenv_path=BASE_DIR / ".env", override=True)
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile  # noqa: E402
+from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, UploadFile  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import FileResponse, HTMLResponse, Response  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
+from slowapi import Limiter, _rate_limit_exceeded_handler  # noqa: E402
+from slowapi.errors import RateLimitExceeded  # noqa: E402
+from slowapi.util import get_remote_address  # noqa: E402
 from starlette.concurrency import run_in_threadpool  # noqa: E402
 
 from analyzer import (  # noqa: E402
+    ZipBombDetectedError,
     analyze_apk_file,
     analyze_scam,
     analyze_scam_audio,
@@ -33,17 +41,20 @@ from analyzer import (  # noqa: E402
     inspect_network_telemetry,
     quick_rule_scan,
     triage_screenshots,
+    validate_apk_archive_safety,
 )
 from database import (  # noqa: E402
     build_network_graph,
     compute_case_verification_hash,
     get_heatmap_data,
+    get_odisha_geo,
     get_triage_case,
     init_db,
     insert_live_threat_feeds,
     insert_scam_report,
     insert_triage_case,
     list_triage_cases,
+    load_demo_scam_reports,
     purge_baseline_archive,
 )
 from pdf_generator import generate_triage_pdf  # noqa: E402
@@ -66,7 +77,7 @@ def _run_live_feed_sync(timeout_s: float = 5.0) -> dict[str, Any]:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    """Initialize SQLite schema, seed district baseline, and sync live threat feeds safely."""
+    """Initialize a clean SQLite schema and sync live threat feeds safely."""
     STATIC_DIR.mkdir(parents=True, exist_ok=True)
     init_db()
     try:
@@ -86,13 +97,34 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+ALLOWED_CORS_ORIGINS = [
+    "https://salticor-command-center.onrender.com",
+    "http://127.0.0.1:8000",
+    "http://localhost:8000",
+]
+
+limiter = Limiter(key_func=get_remote_address)
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=ALLOWED_CORS_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "X-ADMIN-PIN", "Authorization"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    """Attach hardened security response headers on all API and static responses."""
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=()"
+    return response
 
 
 class ScanRequest(BaseModel):
@@ -115,6 +147,9 @@ class NetworkIntel(BaseModel):
 class ScanResponse(BaseModel):
     id: int
     ward_area: str
+    district: str = "Cuttack"
+    block: str = "Athagarh"
+    village_ward: str = ""
     latitude: float
     longitude: float
     timestamp: str
@@ -168,40 +203,217 @@ def health_check() -> dict[str, str]:
     return {"status": "online", "service": "SALTICOR Command Center"}
 
 
+@app.get("/api/odisha-geo")
+def odisha_geo_endpoint() -> dict[str, Any]:
+    """Serve complete 30-district, 314-block Odisha geographic dataset."""
+    return get_odisha_geo()
+
+
+def _parse_optional_float(val: Any, min_val: float, max_val: float, field_name: str) -> float | None:
+    """Parse optional coordinate values from JSON/Form payloads without rejecting nulls or numeric strings."""
+    if val is None or isinstance(val, bool):
+        if isinstance(val, bool):
+            raise HTTPException(status_code=422, detail=f"{field_name} must be a valid number.")
+        return None
+    s = str(val).strip()
+    if not s or s.lower() in {"null", "none", "nan", "undefined"}:
+        return None
+    try:
+        num = float(s)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=f"{field_name} must be a valid number.") from exc
+    if not (min_val <= num <= max_val):
+        raise HTTPException(
+            status_code=422,
+            detail=f"{field_name} must be between {min_val} and {max_val}.",
+        )
+    return num
+
+
+def _parse_bool(val: Any) -> bool:
+    if isinstance(val, bool):
+        return val
+    if val is None:
+        return False
+    return str(val).strip().lower() in {"1", "true", "yes", "on"}
+
+
+async def _extract_scan_payload(request: Request) -> dict[str, Any]:
+    """Read /api/scan payload cleanly from application/json, form-urlencoded, multipart form, or query params."""
+    content_type = (request.headers.get("content-type") or "").lower()
+    raw: dict[str, Any] = {}
+
+    if "application/x-www-form-urlencoded" in content_type or "multipart/form-data" in content_type:
+        form = await request.form()
+        raw = {k: v for k, v in form.items() if not isinstance(v, UploadFile)}
+    else:
+        body_bytes = await request.body()
+        if body_bytes:
+            body_text = body_bytes.decode("utf-8", errors="replace").strip()
+            if body_text:
+                try:
+                    parsed = json.loads(body_text)
+                    if not isinstance(parsed, dict):
+                        raise HTTPException(status_code=422, detail="JSON scan payload must be an object.")
+                    raw = parsed
+                except json.JSONDecodeError:
+                    qs_parsed = parse_qs(body_text, keep_blank_values=False)
+                    if qs_parsed:
+                        raw = {k: vals[-1] for k, vals in qs_parsed.items() if vals}
+                    else:
+                        raise HTTPException(
+                            status_code=422,
+                            detail="Malformed request body. Send valid JSON or Form data.",
+                        )
+
+    if not raw and request.query_params:
+        raw = dict(request.query_params)
+    return raw
+
+
+MAX_SCAN_TEXT_LEN = 2000
+MAX_NAME_LEN = 100
+MAX_AREA_LEN = 100
+MAX_PHONE_LEN = 25
+
+
+def _sanitize_text_input(
+    value: Any,
+    max_len: int,
+    field_name: str,
+    *,
+    required: bool = False,
+) -> str:
+    """Validate max length, strip control chars, and escape HTML to neutralize Stored XSS."""
+    raw = str(value or "").strip()
+    raw = "".join(ch for ch in raw if ch in ("\n", "\r", "\t") or ord(ch) >= 32)
+    if required and not raw:
+        raise HTTPException(status_code=400, detail=f"{field_name} cannot be empty.")
+    if len(raw) > max_len:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{field_name} exceeds maximum allowed length of {max_len} characters.",
+        )
+    return html.escape(raw, quote=True)
+
+
+def _matches_image_magic(header: bytes, ext: str) -> bool:
+    if ext == ".png":
+        return header.startswith(b"\x89PNG\r\n\x1a\n")
+    if ext in {".jpg", ".jpeg"}:
+        return header.startswith(b"\xff\xd8\xff")
+    if ext == ".webp":
+        return len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WEBP"
+    return False
+
+
+def _matches_audio_magic(header: bytes, ext: str) -> bool:
+    if ext == ".wav":
+        return len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WAVE"
+    if ext == ".mp3":
+        return header.startswith(b"ID3") or (len(header) >= 2 and header[0] == 0xFF and (header[1] & 0xE0) == 0xE0)
+    if ext == ".m4a":
+        return len(header) >= 12 and header[4:8] == b"ftyp"
+    if ext == ".ogg":
+        return header.startswith(b"OggS")
+    return False
+
+
+def _matches_apk_zip_magic(header: bytes) -> bool:
+    return header.startswith((b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"))
+
+
+def _verify_file_magic(header: bytes, ext: str) -> None:
+    """Reject disguised uploads whose file header magic bytes mismatch the extension."""
+    if ext == ".apk":
+        ok = _matches_apk_zip_magic(header)
+    elif ext in ALLOWED_IMAGE_EXTENSIONS:
+        ok = _matches_image_magic(header, ext)
+    elif ext in ALLOWED_AUDIO_EXTENSIONS:
+        ok = _matches_audio_magic(header, ext)
+    else:
+        ok = False
+    if not ok:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Security check failed: uploaded file header bytes do not match expected {ext} format.",
+        )
+
+
 @app.post("/api/scan", response_model=ScanResponse)
-def scan_message(payload: ScanRequest) -> dict[str, Any]:
-    """Analyze a URL, SMS, or APK string with live network telemetry and device GPS."""
-    cleaned_text = payload.text.strip()
-    if not cleaned_text:
-        raise HTTPException(status_code=400, detail="Input text cannot be empty.")
+@limiter.limit("12/minute")
+async def scan_message(request: Request) -> dict[str, Any]:
+    """Analyze a URL, SMS, or APK string from JSON or Form payloads while preserving live GPS."""
+    raw = await _extract_scan_payload(request)
 
-    effective_area = (payload.detected_area or payload.area or "Athagarh").strip()
+    raw_text = (
+        raw.get("text")
+        or raw.get("message")
+        or raw.get("sms")
+        or raw.get("content")
+        or raw.get("url")
+        or ""
+    )
+    raw_cleaned = str(raw_text).strip()
+    sanitized_text = _sanitize_text_input(raw_cleaned, MAX_SCAN_TEXT_LEN, "text", required=True)
 
-    if payload.quick_siren:
-        analysis = quick_rule_scan(cleaned_text, effective_area)
+    raw_area_val = raw.get("detected_area") or raw.get("block") or raw.get("area") or raw.get("ward_area")
+    if raw_area_val is not None and str(raw_area_val).strip():
+        effective_area = _sanitize_text_input(raw_area_val, MAX_AREA_LEN, "area", required=False)
+    else:
+        effective_area = "Athagarh"
+
+    raw_dist_val = raw.get("district")
+    safe_district = _sanitize_text_input(raw_dist_val, MAX_AREA_LEN, "district", required=False) if raw_dist_val is not None and str(raw_dist_val).strip() else None
+    raw_block_val = raw.get("block")
+    safe_block = _sanitize_text_input(raw_block_val, MAX_AREA_LEN, "block", required=False) if raw_block_val is not None and str(raw_block_val).strip() else None
+    raw_village_val = raw.get("village_ward") or raw.get("village") or raw.get("ward") or raw.get("gram_panchayat")
+    safe_village = _sanitize_text_input(raw_village_val, 120, "village_ward", required=False) if raw_village_val is not None and str(raw_village_val).strip() else ""
+
+    area_context = ", ".join(p for p in (safe_village, safe_block or effective_area, safe_district) if p) or effective_area
+
+    raw_lat = raw.get("latitude") if raw.get("latitude") is not None else raw.get("lat")
+    raw_lon = raw.get("longitude") if raw.get("longitude") is not None else (
+        raw.get("lon") if raw.get("lon") is not None else raw.get("lng")
+    )
+    valid_lat = _parse_optional_float(raw_lat, -90.0, 90.0, "latitude")
+    valid_lon = _parse_optional_float(raw_lon, -180.0, 180.0, "longitude")
+    quick_siren = _parse_bool(raw.get("quick_siren"))
+
+    if quick_siren:
+        analysis = await run_in_threadpool(quick_rule_scan, sanitized_text, area_context)
         network_intel = None
     else:
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            ai_future = pool.submit(analyze_scam, cleaned_text, effective_area)
-            net_future = pool.submit(inspect_network_telemetry, cleaned_text, 3.0)
-            analysis = ai_future.result()
-            network_intel = net_future.result()
+        def _run_parallel_scan() -> tuple[dict[str, Any], dict[str, Any] | None]:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                ai_future = pool.submit(analyze_scam, sanitized_text, area_context)
+                net_future = pool.submit(inspect_network_telemetry, raw_cleaned, 3.0)
+                return ai_future.result(), net_future.result()
 
-    saved = insert_scam_report(
-        input_text=cleaned_text,
+        analysis, network_intel = await run_in_threadpool(_run_parallel_scan)
+
+    saved = await run_in_threadpool(
+        insert_scam_report,
+        input_text=sanitized_text,
         risk_score=analysis["risk_score"],
         risk_level=analysis["risk_level"],
         scam_type=analysis["scam_type"],
         ward_area=effective_area,
-        latitude=payload.latitude,
-        longitude=payload.longitude,
+        latitude=valid_lat,
+        longitude=valid_lon,
         source_type="LIVE_FIELD",
         resolved_ip=(network_intel or {}).get("resolved_ip"),
+        district=safe_district,
+        block=safe_block,
+        village_ward=safe_village,
     )
 
     return {
         "id": saved["id"],
         "ward_area": saved["ward_area"],
+        "district": saved["district"],
+        "block": saved["block"],
+        "village_ward": saved["village_ward"],
         "latitude": saved["latitude"],
         "longitude": saved["longitude"],
         "timestamp": saved["timestamp"],
@@ -233,16 +445,21 @@ EXT_TO_MIME = {
 
 
 @app.post("/api/scan-file", response_model=ScanFileResponse)
+@limiter.limit("4/minute")
 async def scan_uploaded_file(
+    request: Request,
     file: UploadFile = File(..., description="Suspicious image, audio recording (.mp3/.wav/.m4a/.ogg), or Android .apk file"),
     area: str = Form("Athagarh"),
     latitude: float | None = Form(default=None),
     longitude: float | None = Form(default=None),
     detected_area: str | None = Form(default=None),
+    district: str | None = Form(default=None),
+    block: str | None = Form(default=None),
+    village_ward: str | None = Form(default=None),
 ) -> dict[str, Any]:
     """Perform zero-execution static APK inspection, Gemini Vision scan, or Digital Arrest audio analysis."""
-    orig_name = Path(file.filename or "upload.bin").name
-    ext = Path(orig_name).suffix.lower()
+    raw_name = Path(file.filename or "upload.bin").name
+    ext = Path(raw_name).suffix.lower()
 
     if ext != ".apk" and ext not in ALLOWED_IMAGE_EXTENSIONS and ext not in ALLOWED_AUDIO_EXTENSIONS:
         raise HTTPException(
@@ -250,16 +467,23 @@ async def scan_uploaded_file(
             detail="Unsupported file type. Upload .apk, .png, .jpg, .jpeg, .webp, .mp3, .wav, .m4a, or .ogg.",
         )
 
-    effective_area = (detected_area or area or "Athagarh").strip()
+    orig_name = html.escape(raw_name[:120], quote=True)
+    effective_area = _sanitize_text_input(detected_area or block or area or "Athagarh", MAX_AREA_LEN, "area", required=False) or "Athagarh"
+    safe_district = _sanitize_text_input(district, MAX_AREA_LEN, "district", required=False) if district and district.strip() else None
+    safe_block = _sanitize_text_input(block, MAX_AREA_LEN, "block", required=False) if block and block.strip() else None
+    safe_village = _sanitize_text_input(village_ward, 120, "village_ward", required=False) if village_ward and village_ward.strip() else ""
     valid_lat = latitude if (latitude is not None and -90.0 <= latitude <= 90.0) else None
     valid_lon = longitude if (longitude is not None and -180.0 <= longitude <= 180.0) else None
 
     tmp_path: Path | None = None
     try:
         total_read = 0
+        header_buf = bytearray()
         with tempfile.NamedTemporaryFile(delete=False, suffix=ext) as tmp_file:
             tmp_path = Path(tmp_file.name)
             while chunk := await file.read(1024 * 512):
+                if len(header_buf) < 32:
+                    header_buf.extend(chunk[: 32 - len(header_buf)])
                 total_read += len(chunk)
                 if total_read > MAX_SCAN_FILE_BYTES:
                     raise HTTPException(
@@ -271,8 +495,14 @@ async def scan_uploaded_file(
         if total_read == 0:
             raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
+        _verify_file_magic(bytes(header_buf), ext)
+
         if ext == ".apk":
-            analysis = await run_in_threadpool(analyze_apk_file, tmp_path, orig_name, effective_area)
+            try:
+                await run_in_threadpool(validate_apk_archive_safety, tmp_path)
+                analysis = await run_in_threadpool(analyze_apk_file, tmp_path, orig_name, effective_area)
+            except ZipBombDetectedError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
             report_label = f"[APK SCAN] {orig_name} (SHA256: {analysis['forensics']['sha256'][:12]})"
         elif ext in ALLOWED_AUDIO_EXTENSIONS:
             mime_type = file.content_type if (file.content_type and file.content_type.startswith("audio/")) else EXT_TO_MIME.get(ext, "audio/mpeg")
@@ -283,7 +513,7 @@ async def scan_uploaded_file(
                 orig_name,
                 effective_area,
             )
-            report_label = f"[AUDIO SCAN] {orig_name} - {analysis['scam_type']}"
+            report_label = f"[AUDIO SCAN] {orig_name} - {html.escape(str(analysis['scam_type']), quote=True)}"
         else:
             mime_type = file.content_type or EXT_TO_MIME.get(ext, "image/png")
             analysis = await run_in_threadpool(
@@ -293,7 +523,7 @@ async def scan_uploaded_file(
                 orig_name,
                 effective_area,
             )
-            report_label = f"[IMAGE SCAN] {orig_name} - {analysis['scam_type']}"
+            report_label = f"[IMAGE SCAN] {orig_name} - {html.escape(str(analysis['scam_type']), quote=True)}"
 
         saved = insert_scam_report(
             input_text=report_label,
@@ -304,11 +534,17 @@ async def scan_uploaded_file(
             latitude=valid_lat,
             longitude=valid_lon,
             source_type="LIVE_FIELD",
+            district=safe_district,
+            block=safe_block,
+            village_ward=safe_village,
         )
 
         return {
             "id": saved["id"],
             "ward_area": saved["ward_area"],
+            "district": saved["district"],
+            "block": saved["block"],
+            "village_ward": saved["village_ward"],
             "latitude": saved["latitude"],
             "longitude": saved["longitude"],
             "timestamp": saved["timestamp"],
@@ -330,7 +566,9 @@ async def scan_uploaded_file(
 
 
 @app.post("/api/triage", response_model=TriageResponse)
+@limiter.limit("4/minute")
 async def golden_hour_triage(
+    request: Request,
     files: list[UploadFile] = File(..., description="One or more payment screenshot images"),
     victim_name: str = Form(..., min_length=1),
     victim_phone: str | None = Form(default=None),
@@ -338,50 +576,90 @@ async def golden_hour_triage(
     bank_name: str = Form(..., min_length=1),
 ) -> dict[str, Any]:
     """Extract UTRs, scammer UPIs, timestamps, and loss amount from payment screenshots."""
-    resolved_phone = (victim_phone or phone or "").strip()
-    if not resolved_phone:
+    safe_victim_name = _sanitize_text_input(victim_name, MAX_NAME_LEN, "victim_name", required=True)
+    safe_bank_name = _sanitize_text_input(bank_name, MAX_NAME_LEN, "bank_name", required=True)
+    raw_phone = victim_phone or phone or ""
+    if not str(raw_phone).strip():
         raise HTTPException(status_code=422, detail="victim_phone is required.")
+    resolved_phone = _sanitize_text_input(raw_phone, MAX_PHONE_LEN, "victim_phone", required=True)
     if not files:
         raise HTTPException(status_code=400, detail="At least one payment screenshot file is required.")
 
     image_payloads: list[tuple[bytes, str, str]] = []
     for upload in files:
-        content = await upload.read()
+        raw_fn = Path(upload.filename or "screenshot.png").name
+        ext = Path(raw_fn).suffix.lower()
+        if ext and ext not in ALLOWED_IMAGE_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid screenshot format. Only PNG, JPEG, or WEBP images are allowed.",
+            )
+
+        chunks: list[bytes] = []
+        total_read = 0
+        while chunk := await upload.read(1024 * 512):
+            total_read += len(chunk)
+            if total_read > MAX_SCAN_FILE_BYTES:
+                raise HTTPException(status_code=413, detail="Screenshot exceeds maximum allowed size of 25 MB.")
+            chunks.append(chunk)
+        content = b"".join(chunks)
+        await upload.close()
         if not content:
             continue
+
+        header = content[:16]
+        if ext:
+            _verify_file_magic(header, ext)
+            safe_mime = EXT_TO_MIME.get(ext, "image/png")
+        else:
+            if _matches_image_magic(header, ".png"):
+                safe_mime = "image/png"
+            elif _matches_image_magic(header, ".jpg"):
+                safe_mime = "image/jpeg"
+            elif _matches_image_magic(header, ".webp"):
+                safe_mime = "image/webp"
+            else:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Security check failed: uploaded file header is not a valid PNG, JPEG, or WEBP image.",
+                )
+
         image_payloads.append(
             (
                 content,
-                upload.content_type or "image/png",
-                upload.filename or "screenshot.png",
+                safe_mime,
+                html.escape(raw_fn[:120], quote=True),
             )
         )
 
     if not image_payloads:
         raise HTTPException(status_code=400, detail="Uploaded files were empty.")
 
-    extracted = triage_screenshots(
+    extracted = await run_in_threadpool(
+        triage_screenshots,
         images=image_payloads,
-        victim_name=victim_name.strip(),
+        victim_name=safe_victim_name,
         victim_phone=resolved_phone,
-        bank_name=bank_name.strip(),
+        bank_name=safe_bank_name,
     )
 
-    utr_str = ", ".join(extracted["extracted_utr"])
-    upi_str = ", ".join(extracted["scammer_upi"])
+    utr_str = html.escape(", ".join(extracted["extracted_utr"]), quote=True)
+    upi_str = html.escape(", ".join(extracted["scammer_upi"]), quote=True)
     timestamps = extracted["transaction_timestamps"]
     summary_with_ts = extracted["incident_summary"]
     if timestamps and "timestamp" not in summary_with_ts.lower():
         summary_with_ts = f"{summary_with_ts} [Timestamps: {', '.join(timestamps)}]"
+    safe_summary = html.escape(summary_with_ts, quote=True)
 
-    saved_case = insert_triage_case(
-        victim_name=victim_name.strip(),
+    saved_case = await run_in_threadpool(
+        insert_triage_case,
+        victim_name=safe_victim_name,
         victim_phone=resolved_phone,
         extracted_utr=utr_str,
         scammer_upi=upi_str,
         total_amount=extracted["total_amount"],
-        bank_name=bank_name.strip(),
-        incident_summary=summary_with_ts,
+        bank_name=safe_bank_name,
+        incident_summary=safe_summary,
     )
 
     case_id = saved_case["id"]
@@ -555,8 +833,9 @@ async def sync_live_feeds_endpoint() -> dict[str, Any]:
 def heatmap_endpoint(
     limit: int = Query(default=200, ge=1, le=500),
     source: str | None = Query(default=None, description="Optional filter: LIVE_FIELD, BASELINE_ARCHIVE, LIVE_THREAT_FEED, or ALL"),
+    district: str | None = Query(default=None, description="Optional filter: Odisha district name or ALL"),
 ) -> dict[str, Any]:
-    """Return recent district scam reports and ward/area aggregations."""
+    """Return recent Odisha scam reports and district/block/village aggregations."""
     normalized_source = source.strip().upper() if source else None
     if normalized_source in {None, "", "ALL"}:
         normalized_source = None
@@ -565,14 +844,50 @@ def heatmap_endpoint(
             status_code=400,
             detail="Invalid source filter. Use ALL, LIVE_FIELD, LIVE_THREAT_FEED, or BASELINE_ARCHIVE.",
         )
-    return get_heatmap_data(limit=limit, source_filter=normalized_source)
+    safe_dist = _sanitize_text_input(district, MAX_AREA_LEN, "district", required=False) if district and district.strip() else None
+    return get_heatmap_data(limit=limit, source_filter=normalized_source, district_filter=safe_dist)
+
+
+@app.post("/api/load-demo-data")
+@limiter.limit("2/minute")
+def load_demo_data_endpoint(request: Request) -> dict[str, Any]:
+    """Manually load the 65 sample district baseline records to simulate wide-area traffic."""
+    result = load_demo_scam_reports()
+    inserted = result["inserted_count"]
+    return {
+        "status": "loaded" if inserted > 0 else "already_loaded",
+        "inserted_count": inserted,
+        "existing_demo_count": result["existing_demo_count"],
+        "message": (
+            f"Loaded {inserted} sample baseline records onto the district grid."
+            if inserted > 0
+            else f"Sample data already loaded ({result['existing_demo_count']} records present)."
+        ),
+    }
+
+
+def _verify_admin_pin_header(request: Request) -> None:
+    """Enforce X-ADMIN-PIN header validation against ADMIN_PIN env var (default '2026')."""
+    expected_pin = (os.getenv("ADMIN_PIN") or "2026").strip() or "2026"
+    provided_pin = (request.headers.get("X-ADMIN-PIN") or "").strip()
+    if not provided_pin or not hmac.compare_digest(provided_pin, expected_pin):
+        raise HTTPException(
+            status_code=403,
+            detail="Forbidden: valid X-ADMIN-PIN authorization header required.",
+        )
 
 
 @app.post("/api/heatmap/purge")
-def purge_archive_endpoint(payload: PurgeRequest) -> dict[str, Any]:
-    """Purge seeded BASELINE_ARCHIVE data (PIN-protected) to leave 100% live field scans."""
-    if payload.pin.strip() != "2026":
-        raise HTTPException(status_code=403, detail="Invalid officer authorization PIN.")
+def purge_archive_endpoint(
+    request: Request,
+    payload: PurgeRequest | None = Body(default=None),
+) -> dict[str, Any]:
+    """Purge seeded BASELINE_ARCHIVE data (X-ADMIN-PIN protected) to leave 100% live field scans."""
+    _verify_admin_pin_header(request)
+    if payload is not None and payload.pin:
+        expected_pin = (os.getenv("ADMIN_PIN") or "2026").strip() or "2026"
+        if not hmac.compare_digest(payload.pin.strip(), expected_pin):
+            raise HTTPException(status_code=403, detail="Invalid officer authorization PIN.")
     deleted = purge_baseline_archive()
     return {
         "purged_count": deleted,
