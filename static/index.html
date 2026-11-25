@@ -48,6 +48,12 @@
     crossorigin=""
   ></script>
 
+  <!-- vis-network CDN for Scam-Ring & Mule Link Graph -->
+  <script
+    src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"
+    crossorigin=""
+  ></script>
+
   <style>
     :root {
       --bg-obsidian: #0B0E14;
@@ -149,6 +155,24 @@
       border: 1.5px solid #0B0E14;
       z-index: 2;
     }
+    .pulse-ring-live {
+      position: absolute;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 2px solid #00D2FF;
+      box-shadow: 0 0 12px rgba(0, 210, 255, 0.75);
+      animation: pulseSpread 1.5s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+    .pulse-core-live {
+      position: relative;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      border: 2px solid #00D2FF;
+      box-shadow: 0 0 10px rgba(0, 210, 255, 0.9);
+      z-index: 3;
+    }
     @keyframes pulseSpread {
       0% { transform: scale(0.45); opacity: 0.9; }
       75% { transform: scale(1.65); opacity: 0; }
@@ -235,6 +259,14 @@
               <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emeraldcore"></span>
             </span>
             <span class="text-[11px] font-mono font-bold tracking-wider text-emeraldcore">SYSTEM ONLINE &bull; 24x7 ACTIVE</span>
+          </div>
+
+          <!-- Real-Time GPS Lock Badge -->
+          <div id="gpsStatusBadge" class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-cyancore/10 border border-cyancore/35 text-[11px] font-mono font-semibold text-cyancore">
+            <svg class="w-3.5 h-3.5 shrink-0 animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 2a7 7 0 00-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 00-7-7zm0 9.5a2.5 2.5 0 110-5 2.5 2.5 0 010 5z" />
+            </svg>
+            <span id="gpsStatusText">ACQUIRING LIVE GPS...</span>
           </div>
 
           <!-- Quick Stats Pills -->
@@ -404,11 +436,11 @@
             <div class="h-px flex-1 bg-slate-800"></div>
           </div>
 
-          <!-- Zero-Execution APK & Screenshot Upload Zone -->
+          <!-- Zero-Execution APK, Audio & Screenshot Upload Zone -->
           <div class="space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <label class="text-xs font-semibold uppercase tracking-wider text-slate-200">
-                Upload Suspicious Screenshot or .APK File (Before Installing)
+                Upload Suspicious Screenshot, Call Audio, or .APK File (Before Installing)
               </label>
             </div>
 
@@ -426,19 +458,67 @@
               <input
                 id="radarFileInput"
                 type="file"
-                accept=".png,.jpg,.jpeg,.webp,.apk,image/png,image/jpeg,image/webp,application/vnd.android.package-archive"
+                accept=".png,.jpg,.jpeg,.webp,.apk,.mp3,.wav,.m4a,.ogg,image/png,image/jpeg,image/webp,audio/*,application/vnd.android.package-archive"
                 class="hidden"
               />
               <svg class="w-8 h-8 mx-auto text-cyancore/85 mb-1.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
               </svg>
               <p id="radarFileStatusTitle" class="text-xs sm:text-sm font-semibold text-slate-200">
-                Drag &amp; drop <span class="text-crimsoncore font-mono">.apk</span> or screenshot (<span class="text-cyancore font-mono">.png/.jpg/.webp</span>)
+                Drag &amp; drop <span class="text-crimsoncore font-mono">.apk</span>, call audio (<span class="text-ambercore font-mono">.mp3/.wav/.m4a/.ogg</span>) or screenshot
               </p>
               <p id="radarFileStatusSub" class="text-[11px] text-slate-400 mt-0.5">
                 or <span class="text-cyancore underline">click to choose file</span> (Max 25 MB &bull; Zero-Execution Sandbox)
               </p>
             </div>
+          </div>
+
+          <!-- Divider -->
+          <div class="my-5 flex items-center gap-3">
+            <div class="h-px flex-1 bg-slate-800"></div>
+            <span class="text-[10px] font-mono uppercase tracking-widest text-rose-300">Instant Voice Threat Siren</span>
+            <div class="h-px flex-1 bg-slate-800"></div>
+          </div>
+
+          <!-- 1-Tap Quick Siren (No Link or File Needed) -->
+          <div id="quickSirenPanel" class="rounded-xl bg-crimsoncore/10 border border-crimsoncore/35 p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-white">&#128680; 1-Tap Quick Report (Got a Scam Call? No Link/File Needed)</span>
+            </div>
+            <p class="text-[11px] text-slate-300">
+              Tap once to instantly log a verified live GPS threat pin for your area &amp; receive immediate protection guidance:
+            </p>
+            <div class="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onclick="triggerQuickSiren('Digital Arrest Call')"
+                class="quick-siren-btn px-3 py-2 rounded-lg text-xs font-bold bg-crimsoncore/20 hover:bg-crimsoncore/35 text-rose-200 border border-crimsoncore/50 transition cursor-pointer text-left"
+              >
+                &#128680; Digital Arrest Call
+              </button>
+              <button
+                type="button"
+                onclick="triggerQuickSiren('Fake KYC Call')"
+                class="quick-siren-btn px-3 py-2 rounded-lg text-xs font-bold bg-ambercore/15 hover:bg-ambercore/30 text-amber-200 border border-ambercore/45 transition cursor-pointer text-left"
+              >
+                &#128222; Fake KYC Call
+              </button>
+              <button
+                type="button"
+                onclick="triggerQuickSiren('OTP Fraud')"
+                class="quick-siren-btn px-3 py-2 rounded-lg text-xs font-bold bg-crimsoncore/20 hover:bg-crimsoncore/35 text-rose-200 border border-crimsoncore/50 transition cursor-pointer text-left"
+              >
+                &#128274; OTP Fraud
+              </button>
+              <button
+                type="button"
+                onclick="triggerQuickSiren('Electricity Threat Call')"
+                class="quick-siren-btn px-3 py-2 rounded-lg text-xs font-bold bg-ambercore/15 hover:bg-ambercore/30 text-amber-200 border border-ambercore/45 transition cursor-pointer text-left"
+              >
+                &#9889; Electricity Threat Call
+              </button>
+            </div>
+            <div id="quickSirenStatus" class="hidden text-[11px] font-mono text-emeraldcore bg-[#0B0E14]/80 px-3 py-1.5 rounded-lg border border-emeraldcore/35"></div>
           </div>
         </div>
 
@@ -522,17 +602,28 @@
                   <span id="radarCoordsTag">GPS Logged: --</span>
                 </div>
 
-                <button
-                  id="copyWhatsappBtn"
-                  type="button"
-                  onclick="copyWhatsAppAlert()"
-                  class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-emeraldcore/15 hover:bg-emeraldcore/25 border border-emeraldcore/40 text-emeraldcore text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition cursor-pointer"
-                >
-                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                  </svg>
-                  <span id="copyWhatsappLabel">Copy Alert to Share on WhatsApp</span>
-                </button>
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    id="copyWhatsappBtn"
+                    type="button"
+                    onclick="copyWhatsAppAlert()"
+                    class="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-emeraldcore/15 hover:bg-emeraldcore/25 border border-emeraldcore/40 text-emeraldcore text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition cursor-pointer"
+                  >
+                    <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                    </svg>
+                    <span id="copyWhatsappLabel">Copy Alert to Share on WhatsApp</span>
+                  </button>
+
+                  <button
+                    id="listenVoiceBtn"
+                    type="button"
+                    onclick="toggleVoiceBroadcast()"
+                    class="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-cyancore/15 hover:bg-cyancore/25 border border-cyancore/45 text-cyancore text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition cursor-pointer"
+                  >
+                    <span id="listenVoiceLabel">&#128266; Listen in Odia / Hindi</span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -575,6 +666,58 @@
                   </div>
                   <p id="warnEnglish" class="text-[13px] leading-relaxed text-slate-300"></p>
                 </div>
+              </div>
+            </div>
+
+            <!-- Live Network & Server Telemetry Box -->
+            <div id="networkIntelCard" class="glass-subcard rounded-xl p-4 sm:p-5 border border-cyancore/30 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full bg-cyancore animate-pulse"></span>
+                  <h4 class="text-xs sm:text-sm font-mono font-bold uppercase tracking-wider text-cyancore">
+                    LIVE NETWORK &amp; SERVER INTEL
+                  </h4>
+                </div>
+                <span id="netDomainBadge" class="px-2.5 py-0.5 rounded bg-slate-800 text-[11px] font-mono text-slate-300 border border-slate-700"></span>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div class="p-2.5 rounded-lg bg-[#0B0E14] border border-slate-800">
+                  <div class="text-[10px] font-mono uppercase tracking-wider text-slate-400">Resolved Server IP</div>
+                  <div id="netResolvedIp" class="text-xs font-mono font-bold text-white mt-1">--</div>
+                </div>
+                <div class="p-2.5 rounded-lg bg-[#0B0E14] border border-slate-800">
+                  <div class="text-[10px] font-mono uppercase tracking-wider text-slate-400">Domain Age</div>
+                  <div id="netDomainAge" class="text-xs font-mono font-bold text-white mt-1">--</div>
+                </div>
+                <div class="p-2.5 rounded-lg bg-[#0B0E14] border border-slate-800">
+                  <div class="text-[10px] font-mono uppercase tracking-wider text-slate-400">SSL &amp; HTTP Probe</div>
+                  <div id="netSslStatus" class="text-xs font-mono font-bold text-white mt-1">--</div>
+                </div>
+                <div class="p-2.5 rounded-lg bg-[#0B0E14] border border-slate-800">
+                  <div class="text-[10px] font-mono uppercase tracking-wider text-slate-400">Intercepted GPS</div>
+                  <div id="netGpsCoords" class="text-xs font-mono font-bold text-emeraldcore mt-1">--</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Digital Arrest Audio Call Red-Flag Transcript Card -->
+            <div id="audioForensicsCard" class="hidden glass-subcard rounded-xl p-4 sm:p-5 border border-ambercore/40 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full bg-ambercore animate-pulse"></span>
+                  <h4 class="text-xs sm:text-sm font-mono font-bold uppercase tracking-wider text-ambercore">
+                    DIGITAL ARREST AUDIO CALL TRANSCRIPT &amp; COERCION FLAGS
+                  </h4>
+                </div>
+                <span id="audioFilenameBadge" class="px-2.5 py-0.5 rounded bg-slate-800 text-[11px] font-mono text-cyancore border border-slate-700"></span>
+              </div>
+              <div>
+                <div class="text-[10px] font-mono uppercase tracking-widest text-slate-400 mb-1">Call Summary / Transcript Excerpt</div>
+                <p id="audioTranscriptExcerpt" class="text-xs text-slate-200 leading-relaxed bg-[#0B0E14] p-3 rounded-lg border border-slate-800"></p>
+              </div>
+              <div>
+                <div class="text-[10px] font-mono uppercase tracking-widest text-rose-300 mb-1.5">Detected Red-Flag Coercion Sentences</div>
+                <div id="audioRedFlagsList" class="space-y-1.5"></div>
               </div>
             </div>
 
@@ -807,6 +950,83 @@
     <!-- TAB 3: LIVE DISTRICT SCAM HEATMAP (Collector & DCP Command View)    -->
     <!-- =================================================================== -->
     <section id="tabPanel-heatmap" class="tab-panel space-y-6">
+
+      <!-- Baseline vs Live Field Toggle & Purge Controls Bar -->
+      <div class="glass-card rounded-2xl p-3.5 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            id="sourceToggle-ALL"
+            type="button"
+            onclick="setSourceMode('ALL')"
+            class="px-3.5 py-2 rounded-xl text-xs font-mono font-bold transition bg-cyancore/20 text-cyancore border border-cyancore/50 cursor-pointer"
+          >
+            Show All Intelligence (Baseline + Live)
+          </button>
+          <button
+            id="sourceToggle-LIVE_FIELD"
+            type="button"
+            onclick="setSourceMode('LIVE_FIELD')"
+            class="px-3.5 py-2 rounded-xl text-xs font-mono font-bold transition bg-[#0B0E14] text-slate-300 border border-slate-700 hover:border-cyancore/40 cursor-pointer"
+          >
+            100% Live Field Scans Only (<span id="liveCountBadge">0</span>)
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            id="syncLiveFeedBtn"
+            type="button"
+            onclick="syncLiveThreatFeeds()"
+            class="px-3.5 py-2 rounded-xl text-xs font-mono font-bold bg-purple-500/20 hover:bg-purple-500/30 text-purple-200 border border-purple-400/50 transition cursor-pointer flex items-center justify-center gap-1.5"
+          >
+            <span id="syncLiveFeedLabel">&#128260; Sync Live Threat Feed</span>
+          </button>
+
+          <button
+            id="generateAdvisoryBtn"
+            type="button"
+            onclick="generateDistrictAdvisory()"
+            class="px-3.5 py-2 rounded-xl text-xs font-mono font-bold bg-ambercore/20 hover:bg-ambercore/30 text-amber-200 border border-ambercore/50 transition cursor-pointer flex items-center justify-center gap-1.5"
+          >
+            <span>&#9889; Generate District Cyber Advisory</span>
+          </button>
+
+          <button
+            id="purgeArchiveBtn"
+            type="button"
+            onclick="openPurgeModal()"
+            class="px-3.5 py-2 rounded-xl text-xs font-mono font-bold bg-crimsoncore/15 hover:bg-crimsoncore/25 text-rose-300 border border-crimsoncore/40 transition cursor-pointer flex items-center justify-center gap-2"
+          >
+            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+            </svg>
+            <span>Reset / Purge Archive Data</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 1-Click District Public Advisory Output Panel -->
+      <div id="advisoryPanel" class="hidden glass-card rounded-2xl p-4 sm:p-5 border border-ambercore/45 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
+          <div>
+            <span class="text-[10px] font-mono uppercase tracking-widest text-ambercore">District Administration &amp; Police Broadcast</span>
+            <h3 id="advisoryTitle" class="text-sm sm:text-base font-bold text-white">Ready-to-Broadcast Cyber Threat Advisory</h3>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              id="copyAdvisoryBtn"
+              type="button"
+              onclick="copyDistrictAdvisory()"
+              class="px-3.5 py-1.5 rounded-lg bg-emeraldcore/20 hover:bg-emeraldcore/30 border border-emeraldcore/45 text-emeraldcore text-xs font-bold cursor-pointer"
+            >
+              <span id="copyAdvisoryLabel">Copy Official Advisory (Odia + EN)</span>
+            </button>
+            <button type="button" onclick="document.getElementById('advisoryPanel').classList.add('hidden')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 text-xs cursor-pointer">&times;</button>
+          </div>
+        </div>
+        <pre id="advisoryPreviewText" class="whitespace-pre-wrap font-sans text-xs sm:text-[13px] leading-relaxed text-slate-200 bg-[#0B0E14] p-4 rounded-xl border border-slate-800 max-h-72 overflow-y-auto cyber-scroll"></pre>
+      </div>
+
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
 
         <!-- Left Interactive Dark Map (8 cols) -->
@@ -833,6 +1053,7 @@
               <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-crimsoncore inline-block"></span> High Risk (70–100)</span>
               <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-ambercore inline-block"></span> Suspicious (35–69)</span>
               <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emeraldcore inline-block"></span> Safe (0–34)</span>
+              <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full border-2 border-cyancore bg-crimsoncore inline-block"></span> Verified Live GPS</span>
             </div>
             <span>Center: 20.5286° N, 85.6223° E (Athagarh–Cuttack Grid)</span>
           </div>
@@ -864,9 +1085,68 @@
 
         </div>
       </div>
+
+      <!-- CYBER SPIDER-WEB: THREAT LINK GRAPH -->
+      <div id="networkGraphPanel" class="glass-card rounded-2xl p-4 sm:p-5 space-y-3">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
+          <div>
+            <span class="text-[11px] font-mono uppercase tracking-widest text-cyancore">Scam-Ring &amp; Mule Network Link Analysis</span>
+            <h3 class="text-base sm:text-lg font-bold text-white">CYBER SPIDER-WEB: THREAT LINK GRAPH</h3>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+            <span id="graphStatsBadge" class="px-2.5 py-1 rounded-lg bg-[#0B0E14] border border-slate-800 text-slate-300">Loading graph...</span>
+            <button type="button" onclick="refreshNetworkGraph()" class="px-2.5 py-1 rounded-lg bg-cyancore/15 hover:bg-cyancore/25 text-cyancore border border-cyancore/40 font-bold cursor-pointer">
+              Rebuild Graph
+            </button>
+          </div>
+        </div>
+        <div id="cyberNetworkGraph" class="w-full h-[360px] sm:h-[440px] rounded-xl border border-slate-800 bg-[#070A10]"></div>
+        <div class="flex flex-wrap items-center gap-4 text-[11px] font-mono text-slate-400">
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#00D2FF] inline-block"></span> Ward / Block</span>
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#FFB020] inline-block"></span> Scam Vector</span>
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#FF2A55] inline-block"></span> Scammer UPI / Mule</span>
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#A855F7] inline-block"></span> Server / C2 IP</span>
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#00E676] inline-block"></span> Triage Dossier</span>
+        </div>
+      </div>
     </section>
 
   </main>
+
+  <!-- Officer PIN Confirmation Modal for Archive Purge -->
+  <div id="purgePinModal" class="hidden fixed inset-0 z-[2000] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass-card rounded-2xl max-w-sm w-full p-5 sm:p-6 border border-crimsoncore/45 space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <span class="text-[10px] font-mono uppercase tracking-widest text-crimsoncore">Officer Authorization</span>
+          <h3 class="text-base font-bold text-white mt-0.5">Purge Baseline Archive Data</h3>
+        </div>
+        <button type="button" onclick="closePurgeModal()" class="text-slate-400 hover:text-white text-lg leading-none cursor-pointer">&times;</button>
+      </div>
+      <p class="text-xs text-slate-400">
+        Enter command authorization PIN (<span class="font-mono text-cyancore">2026</span>) to delete baseline demo records and keep only 100% live field scans.
+      </p>
+      <form id="purgePinForm" class="space-y-3">
+        <input
+          id="purgePinInput"
+          type="password"
+          inputmode="numeric"
+          placeholder="Enter PIN (2026)"
+          required
+          class="w-full rounded-xl bg-[#0B0E14] border border-slate-700 px-3.5 py-2.5 text-sm font-mono text-white focus:border-crimsoncore focus:outline-none"
+        />
+        <div id="purgePinError" class="hidden text-xs font-mono text-crimsoncore"></div>
+        <div class="flex gap-2">
+          <button type="button" onclick="closePurgeModal()" class="flex-1 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer">
+            Cancel
+          </button>
+          <button type="submit" id="confirmPurgeBtn" class="flex-1 py-2 rounded-xl text-xs font-bold bg-crimsoncore hover:bg-rose-500 text-white cursor-pointer">
+            Confirm Purge
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
 
   <!-- FOOTER -->
   <footer class="border-t border-slate-800/80 bg-[#0B0E14]/90 py-4 px-4 text-center">
@@ -898,8 +1178,17 @@
     let selectedTriageFiles = [];
     let heatmapPayload = null;
     let activeRiskFilter = "ALL";
+    let activeSourceFilter = "ALL";
     let districtMap = null;
     let districtMarkersLayer = null;
+    let visNetworkInstance = null;
+    let generatedAdvisoryText = "";
+    let liveGeo = {
+      lat: null,
+      lon: null,
+      area: null,
+      source: "NONE",
+    };
 
     // =========================================================================
     // UTILITIES
@@ -939,10 +1228,109 @@
             districtMap.invalidateSize();
           }
           renderHeatmapVisuals();
+          refreshNetworkGraph();
         }, 60);
       } else if (tabKey === "triage") {
         loadRecentCases();
       }
+    }
+
+    // =========================================================================
+    // REAL-TIME GEOLOCATION (Browser GPS + Nominatim + ipapi.co Fallback)
+    // =========================================================================
+    function setAreaDropdownValue(detectedName) {
+      if (!detectedName) return;
+      const select = document.getElementById("radarArea");
+      const targetLower = detectedName.trim().toLowerCase();
+      for (const opt of select.options) {
+        if (opt.value.toLowerCase() === targetLower || targetLower.includes(opt.value.toLowerCase())) {
+          select.value = opt.value;
+          liveGeo.area = opt.value;
+          return;
+        }
+      }
+      // Dynamically add reverse-geocoded town/city to selector
+      const option = document.createElement("option");
+      option.value = detectedName.trim();
+      option.textContent = `${detectedName.trim()} (Live Detected)`;
+      select.insertBefore(option, select.firstChild);
+      select.value = option.value;
+      liveGeo.area = option.value;
+    }
+
+    function updateGpsBadge(labelText) {
+      const el = document.getElementById("gpsStatusText");
+      if (el) el.textContent = labelText;
+    }
+
+    async function fetchWithTimeout(url, options = {}, timeoutMs = 4500) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        return await fetch(url, { ...options, signal: controller.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    async function fallbackIpGeolocation() {
+      try {
+        const res = await fetchWithTimeout("https://ipapi.co/json/", { headers: { Accept: "application/json" } }, 4500);
+        if (!res.ok) throw new Error("ipapi non-200");
+        const data = await res.json();
+        const lat = Number(data.latitude);
+        const lon = Number(data.longitude);
+        const areaName = (data.city || data.region || "Athagarh").trim();
+        if (Number.isFinite(lat) && Number.isFinite(lon)) {
+          liveGeo = { lat, lon, area: areaName, source: "IP" };
+          setAreaDropdownValue(areaName);
+          updateGpsBadge(`GPS LOCKED (IP): ${liveGeo.area} (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
+          return;
+        }
+      } catch {
+        // Offline / blocked fallback without raising console error
+      }
+      const fallbackArea = document.getElementById("radarArea").value || "Athagarh";
+      updateGpsBadge(`MANUAL AREA: ${fallbackArea}`);
+    }
+
+    async function resolveGpsCoordinates(lat, lon) {
+      liveGeo = { lat, lon, area: null, source: "GPS" };
+      updateGpsBadge(`GPS LOCKED: Resolving Area (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
+      try {
+        const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`;
+        const res = await fetchWithTimeout(url, { headers: { Accept: "application/json" } }, 4500);
+        if (!res.ok) throw new Error("nominatim error");
+        const geo = await res.json();
+        const addr = geo.address || {};
+        const locality =
+          addr.town ||
+          addr.village ||
+          addr.suburb ||
+          addr.city_district ||
+          addr.city ||
+          addr.county ||
+          addr.state_district ||
+          "Athagarh";
+        setAreaDropdownValue(locality);
+        updateGpsBadge(`GPS LOCKED: ${liveGeo.area} (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
+      } catch {
+        const currentArea = document.getElementById("radarArea").value || "Athagarh";
+        liveGeo.area = currentArea;
+        updateGpsBadge(`GPS LOCKED: ${currentArea} (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
+      }
+    }
+
+    function initLiveGeolocation() {
+      if (!("geolocation" in navigator)) {
+        fallbackIpGeolocation();
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolveGpsCoordinates(pos.coords.latitude, pos.coords.longitude),
+        () => fallbackIpGeolocation(),
+        { enableHighAccuracy: true, timeout: 5500, maximumAge: 60000 }
+      );
     }
 
     // =========================================================================
@@ -951,7 +1339,9 @@
     function applySampleScam(key) {
       const sample = SAMPLE_SCAMS[key];
       if (!sample) return;
-      document.getElementById("radarArea").value = sample.area;
+      if (!liveGeo.area) {
+        document.getElementById("radarArea").value = sample.area;
+      }
       document.getElementById("radarText").value = sample.text;
     }
 
@@ -1025,6 +1415,59 @@
       document.getElementById("warnHindi").textContent = data.warning_hindi;
       document.getElementById("warnEnglish").textContent = data.warning_english;
 
+      // Render Live Network & Server Telemetry Box
+      const net = data.network_intel;
+      document.getElementById("netDomainBadge").textContent = net && net.domain ? `Target: ${net.domain}` : "No External Domain";
+      document.getElementById("netResolvedIp").textContent = net && net.resolved_ip ? net.resolved_ip : (net ? "Unresolved / Offline" : "N/A (No URL)");
+
+      const ageEl = document.getElementById("netDomainAge");
+      if (net && net.domain_age_days !== null && net.domain_age_days !== undefined) {
+        const days = Number(net.domain_age_days);
+        ageEl.textContent = days < 30 ? `${days} days (NEWLY REGISTERED!)` : `${days.toLocaleString("en-IN")} days`;
+        ageEl.className = days < 30 ? "text-xs font-mono font-bold text-crimsoncore mt-1" : "text-xs font-mono font-bold text-emeraldcore mt-1";
+      } else {
+        ageEl.textContent = net ? "WHOIS Protected / N/A" : "N/A";
+        ageEl.className = "text-xs font-mono font-bold text-slate-400 mt-1";
+      }
+
+      const sslEl = document.getElementById("netSslStatus");
+      if (net) {
+        const statusPart = net.http_status ? ` (HTTP ${net.http_status})` : "";
+        sslEl.textContent = net.ssl_active ? `SSL ACTIVE${statusPart}` : `NO SSL${statusPart}`;
+        sslEl.className = net.ssl_active ? "text-xs font-mono font-bold text-emeraldcore mt-1" : "text-xs font-mono font-bold text-ambercore mt-1";
+      } else {
+        sslEl.textContent = "N/A";
+        sslEl.className = "text-xs font-mono font-bold text-slate-400 mt-1";
+      }
+
+      document.getElementById("netGpsCoords").textContent =
+        `${Number(data.latitude).toFixed(5)}, ${Number(data.longitude).toFixed(5)} (${data.ward_area})`;
+
+      // Render Audio Call Red-Flag Transcript Card when an audio recording was scanned
+      const audioCard = document.getElementById("audioForensicsCard");
+      if (data.forensics && data.forensics.file_type === "AUDIO") {
+        audioCard.classList.remove("hidden");
+        document.getElementById("audioFilenameBadge").textContent = data.forensics.filename;
+        document.getElementById("audioTranscriptExcerpt").textContent =
+          data.forensics.transcript_excerpt || "Call transcript unavailable.";
+        const flagsEl = document.getElementById("audioRedFlagsList");
+        const flags = data.forensics.red_flag_phrases || [];
+        if (flags.length) {
+          flagsEl.innerHTML = flags
+            .map((f) => `<div class="px-3 py-1.5 rounded-lg bg-crimsoncore/15 border border-crimsoncore/40 text-xs text-rose-200">&bull; ${escapeHtml(f)}</div>`)
+            .join("");
+        } else {
+          flagsEl.innerHTML = `<div class="text-xs font-mono text-emeraldcore">No coercive Digital Arrest phrases detected.</div>`;
+        }
+      } else {
+        audioCard.classList.add("hidden");
+      }
+
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        document.getElementById("listenVoiceLabel").innerHTML = "&#128266; Listen in Odia / Hindi";
+      }
+
       // Render APK Static Forensics Card when an .apk file was scanned
       const apkCard = document.getElementById("apkForensicsCard");
       if (data.forensics && data.forensics.file_type === "APK") {
@@ -1067,13 +1510,21 @@
 
       const btn = document.getElementById("radarSubmitBtn");
       btn.disabled = true;
-      btn.innerHTML = `<span class="w-4 h-4 border-2 border-[#0B0E14] border-t-transparent rounded-full animate-spin"></span><span>ANALYZING THREAT VECTOR...</span>`;
+      btn.innerHTML = `<span class="w-4 h-4 border-2 border-[#0B0E14] border-t-transparent rounded-full animate-spin"></span><span>ANALYZING THREAT &amp; NETWORK INTEL...</span>`;
+
+      const payload = {
+        text,
+        area,
+        latitude: liveGeo.lat,
+        longitude: liveGeo.lon,
+        detected_area: liveGeo.area && area === liveGeo.area ? liveGeo.area : area,
+      };
 
       try {
         const res = await fetch("/api/scan", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text, area }),
+          body: JSON.stringify(payload),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "Scan request failed");
@@ -1096,12 +1547,17 @@
       const dropZone = document.getElementById("radarFileDropZone");
 
       titleEl.innerHTML = `<span class="text-cyancore font-mono">SCANNING ${escapeHtml(file.name)}...</span>`;
-      subEl.textContent = "Running Zero-Execution Static APK / Gemini Vision Inspection...";
+      subEl.textContent = "Running Zero-Execution Static APK / Vision / Audio Inspection...";
       dropZone.classList.add("border-cyancore", "bg-cyancore/5");
 
       const formData = new FormData();
       formData.append("file", file);
       formData.append("area", area);
+      if (liveGeo.lat !== null && liveGeo.lon !== null) {
+        formData.append("latitude", String(liveGeo.lat));
+        formData.append("longitude", String(liveGeo.lon));
+      }
+      formData.append("detected_area", liveGeo.area && area === liveGeo.area ? liveGeo.area : area);
 
       try {
         const res = await fetch("/api/scan-file", {
@@ -1121,6 +1577,44 @@
         subEl.innerHTML = `or <span class="text-cyancore underline">click to choose file</span> (Max 25 MB &bull; Zero-Execution Sandbox)`;
       } finally {
         dropZone.classList.remove("border-cyancore", "bg-cyancore/5");
+      }
+    }
+
+    async function triggerQuickSiren(category) {
+      const templates = {
+        "Digital Arrest Call": "[1-TAP QUICK SIREN] Live Digital Arrest / Fake CBI Police Video Call extortion attempt reported.",
+        "Fake KYC Call": "[1-TAP QUICK SIREN] Live Fake Bank KYC / YONO account suspension phone call reported.",
+        "OTP Fraud": "[1-TAP QUICK SIREN] Live OTP / UPI PIN social engineering scam call reported.",
+        "Electricity Threat Call": "[1-TAP QUICK SIREN] Live Fake TPCODL Electricity Disconnection scam call reported.",
+      };
+      const text = templates[category] || `[1-TAP QUICK SIREN] ${category} scam call reported.`;
+      const area = document.getElementById("radarArea").value;
+      const statusEl = document.getElementById("quickSirenStatus");
+
+      statusEl.classList.remove("hidden");
+      statusEl.textContent = `Transmitting 1-Tap Siren (${category})...`;
+
+      try {
+        const res = await fetch("/api/scan", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text,
+            area,
+            latitude: liveGeo.lat,
+            longitude: liveGeo.lon,
+            detected_area: liveGeo.area && area === liveGeo.area ? liveGeo.area : area,
+            quick_siren: true,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Quick Siren failed");
+
+        renderRadarResult(data);
+        await refreshHeatmapData();
+        statusEl.textContent = `VERIFIED LIVE GPS SIREN DROPPED: ${data.ward_area} (${Number(data.latitude).toFixed(4)}, ${Number(data.longitude).toFixed(4)})`;
+      } catch (err) {
+        statusEl.textContent = `Siren Error: ${err.message}`;
       }
     }
 
@@ -1182,6 +1676,56 @@
       setTimeout(() => {
         labelEl.textContent = "Copy Alert to Share on WhatsApp";
       }, 2600);
+    }
+
+    function toggleVoiceBroadcast() {
+      if (!lastScanResult) return;
+      if (!("speechSynthesis" in window)) {
+        alert("Browser SpeechSynthesis API is not supported on this device.");
+        return;
+      }
+      const synth = window.speechSynthesis;
+      const labelEl = document.getElementById("listenVoiceLabel");
+
+      if (synth.speaking) {
+        synth.cancel();
+        labelEl.innerHTML = "&#128266; Listen in Odia / Hindi";
+        return;
+      }
+
+      const voices = synth.getVoices() || [];
+      const odiaVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("or"));
+      const hindiVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("hi"));
+
+      const queue = [];
+      if (odiaVoice && lastScanResult.warning_odia) {
+        const uOdia = new SpeechSynthesisUtterance(lastScanResult.warning_odia);
+        uOdia.voice = odiaVoice;
+        uOdia.lang = odiaVoice.lang;
+        uOdia.rate = 0.95;
+        queue.push(uOdia);
+      }
+      if (lastScanResult.warning_hindi) {
+        const uHindi = new SpeechSynthesisUtterance(lastScanResult.warning_hindi);
+        if (hindiVoice) uHindi.voice = hindiVoice;
+        uHindi.lang = hindiVoice ? hindiVoice.lang : "hi-IN";
+        uHindi.rate = 0.95;
+        queue.push(uHindi);
+      } else if (lastScanResult.warning_english) {
+        const uEn = new SpeechSynthesisUtterance(lastScanResult.warning_english);
+        uEn.lang = "en-IN";
+        queue.push(uEn);
+      }
+
+      if (!queue.length) return;
+      labelEl.innerHTML = "&#9209; Stop Voice Alert";
+      queue[queue.length - 1].onend = () => {
+        labelEl.innerHTML = "&#128266; Listen in Odia / Hindi";
+      };
+      queue[queue.length - 1].onerror = () => {
+        labelEl.innerHTML = "&#128266; Listen in Odia / Hindi";
+      };
+      queue.forEach((utt) => synth.speak(utt));
     }
 
     // =========================================================================
@@ -1384,9 +1928,14 @@
               <div class="font-semibold text-slate-200">#${c.id} &bull; ${escapeHtml(c.victim_name)} <span class="text-slate-500">(${escapeHtml(c.bank_name)})</span></div>
               <div class="text-[11px] font-mono text-slate-400">UTR: ${escapeHtml(c.extracted_utr)} &bull; Loss: ₹${Number(c.total_amount || 0).toLocaleString("en-IN")}</div>
             </div>
-            <a href="/api/generate-pdf/${c.id}" class="px-3 py-1 rounded-lg bg-crimsoncore/15 hover:bg-crimsoncore/25 border border-crimsoncore/40 text-crimsoncore text-[11px] font-mono font-bold">
-              PDF Dossier
-            </a>
+            <div class="flex items-center gap-1.5">
+              <a href="/verify/${c.id}" target="_blank" class="px-2.5 py-1 rounded-lg bg-emeraldcore/15 hover:bg-emeraldcore/25 border border-emeraldcore/40 text-emeraldcore text-[11px] font-mono font-bold">
+                Verify QR
+              </a>
+              <a href="/api/generate-pdf/${c.id}" class="px-3 py-1 rounded-lg bg-crimsoncore/15 hover:bg-crimsoncore/25 border border-crimsoncore/40 text-crimsoncore text-[11px] font-mono font-bold">
+                PDF Dossier
+              </a>
+            </div>
           </div>
         `
           )
@@ -1432,9 +1981,91 @@
       }
     }
 
+    function setSourceMode(mode) {
+      activeSourceFilter = mode;
+      const allBtn = document.getElementById("sourceToggle-ALL");
+      const liveBtn = document.getElementById("sourceToggle-LIVE_FIELD");
+      if (mode === "ALL") {
+        allBtn.className = "px-3.5 py-2 rounded-xl text-xs font-mono font-bold transition bg-cyancore/20 text-cyancore border border-cyancore/50 cursor-pointer";
+        liveBtn.className = "px-3.5 py-2 rounded-xl text-xs font-mono font-bold transition bg-[#0B0E14] text-slate-300 border border-slate-700 hover:border-cyancore/40 cursor-pointer";
+      } else {
+        allBtn.className = "px-3.5 py-2 rounded-xl text-xs font-mono font-bold transition bg-[#0B0E14] text-slate-300 border border-slate-700 hover:border-cyancore/40 cursor-pointer";
+        liveBtn.className = "px-3.5 py-2 rounded-xl text-xs font-mono font-bold transition bg-cyancore/20 text-cyancore border border-cyancore/50 cursor-pointer";
+      }
+      refreshHeatmapData();
+    }
+
+    function openPurgeModal() {
+      document.getElementById("purgePinInput").value = "";
+      document.getElementById("purgePinError").classList.add("hidden");
+      document.getElementById("purgePinModal").classList.remove("hidden");
+      setTimeout(() => document.getElementById("purgePinInput").focus(), 40);
+    }
+
+    function closePurgeModal() {
+      document.getElementById("purgePinModal").classList.add("hidden");
+    }
+
+    async function handlePurgeSubmit(e) {
+      e.preventDefault();
+      const pin = document.getElementById("purgePinInput").value.trim();
+      const errEl = document.getElementById("purgePinError");
+      const btn = document.getElementById("confirmPurgeBtn");
+      btn.disabled = true;
+      errEl.classList.add("hidden");
+
+      try {
+        const res = await fetch("/api/heatmap/purge", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pin }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          errEl.textContent = data.detail || "Invalid PIN";
+          errEl.classList.remove("hidden");
+          return;
+        }
+        closePurgeModal();
+        await refreshHeatmapData();
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function syncLiveThreatFeeds() {
+      const btn = document.getElementById("syncLiveFeedBtn");
+      const labelEl = document.getElementById("syncLiveFeedLabel");
+      btn.disabled = true;
+      labelEl.textContent = "Syncing OpenPhish Feeds...";
+
+      try {
+        const res = await fetch("/api/sync-live-feeds", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Sync failed");
+
+        const added = Number(data.ingested_count || 0);
+        labelEl.textContent = added > 0 ? `Synced +${added} Live Threats` : `Live Feed Up-to-Date (${data.fetched_count || 0} checked)`;
+        await refreshHeatmapData();
+        await refreshNetworkGraph();
+      } catch (err) {
+        labelEl.textContent = "Feed Sync Failed (Retry)";
+        console.error("Feed sync error:", err);
+      } finally {
+        btn.disabled = false;
+        setTimeout(() => {
+          labelEl.innerHTML = "&#128260; Sync Live Threat Feed";
+        }, 3500);
+      }
+    }
+
     async function refreshHeatmapData() {
       try {
-        const res = await fetch("/api/heatmap?limit=200");
+        const query = activeSourceFilter === "LIVE_FIELD" ? "/api/heatmap?limit=200&source=LIVE_FIELD" : "/api/heatmap?limit=200";
+        const res = await fetch(query);
         const data = await res.json();
         heatmapPayload = data;
 
@@ -1446,6 +2077,7 @@
         document.getElementById("headerTotalScans").textContent = total;
         document.getElementById("headerThreatsBlocked").textContent = blocked;
         document.getElementById("headerHotspots").textContent = hotspots;
+        document.getElementById("liveCountBadge").textContent = summary.live_count || 0;
 
         renderHeatmapVisuals();
       } catch (err) {
@@ -1467,6 +2099,8 @@
       if (districtMarkersLayer) {
         districtMarkersLayer.clearLayers();
         filtered.forEach((r) => {
+          const isLive = r.source_type === "LIVE_FIELD";
+          const isFeed = r.source_type === "LIVE_THREAT_FEED";
           const color =
             r.risk_level === "HIGH_RISK"
               ? "#FF2A55"
@@ -1476,18 +2110,32 @@
 
           const icon = L.divIcon({
             className: "custom-pulse-pin",
-            html: `
+            html: isLive
+              ? `
+              <div class="pulse-marker-wrap" style="width:28px;height:28px;">
+                <span class="pulse-ring-live"></span>
+                <span class="pulse-core-live" style="background:${color};"></span>
+              </div>
+              `
+              : `
               <div class="pulse-marker-wrap">
-                <span class="pulse-ring" style="background:${color};"></span>
-                <span class="pulse-core" style="background:${color};"></span>
+                <span class="pulse-ring" style="background:${isFeed ? "#A855F7" : color};"></span>
+                <span class="pulse-core" style="background:${color};${isFeed ? "border-color:#A855F7;" : ""}"></span>
               </div>
             `,
-            iconSize: [22, 22],
-            iconAnchor: [11, 11],
+            iconSize: isLive ? [28, 28] : [22, 22],
+            iconAnchor: isLive ? [14, 14] : [11, 11],
           });
 
+          const sourceBadgeHtml = isLive
+            ? `<span style="display:inline-block;margin-bottom:4px;padding:2px 6px;border-radius:4px;background:rgba(0,210,255,0.18);border:1px solid rgba(0,210,255,0.6);color:#00D2FF;font-size:9px;font-family:JetBrains Mono,monospace;font-weight:700;">VERIFIED LIVE GPS</span>`
+            : isFeed
+            ? `<span style="display:inline-block;margin-bottom:4px;padding:2px 6px;border-radius:4px;background:rgba(168,85,247,0.2);border:1px solid rgba(168,85,247,0.6);color:#D8B4FE;font-size:9px;font-family:JetBrains Mono,monospace;font-weight:700;">LIVE THREAT FEED</span>`
+            : `<span style="display:inline-block;margin-bottom:4px;padding:2px 6px;border-radius:4px;background:rgba(148,163,184,0.15);border:1px solid rgba(148,163,184,0.3);color:#94A3B8;font-size:9px;font-family:JetBrains Mono,monospace;">BASELINE ARCHIVE</span>`;
+
           const popupHtml = `
-            <div style="min-width:210px;font-family:Inter,sans-serif;">
+            <div style="min-width:215px;font-family:Inter,sans-serif;">
+              <div>${sourceBadgeHtml}</div>
               <div style="font-size:10px;font-family:JetBrains Mono,monospace;text-transform:uppercase;color:${color};font-weight:700;">
                 ${escapeHtml(r.risk_level)} &bull; SCORE ${r.risk_score}%
               </div>
@@ -1514,10 +2162,11 @@
       const sortedAreas = Object.values(areaCounts).sort((a, b) => b.total - a.total);
       const maxTotal = sortedAreas.length ? sortedAreas[0].total : 1;
 
-      board.innerHTML = sortedAreas
-        .map((a) => {
-          const pct = Math.max(8, Math.round((a.total / maxTotal) * 100));
-          return `
+      board.innerHTML = sortedAreas.length
+        ? sortedAreas
+            .map((a) => {
+              const pct = Math.max(8, Math.round((a.total / maxTotal) * 100));
+              return `
           <button
             type="button"
             onclick="focusMapOnArea(${a.center_lat}, ${a.center_lon})"
@@ -1534,31 +2183,40 @@
             </div>
           </button>
         `;
-        })
-        .join("");
+            })
+            .join("")
+        : `<div class="text-xs text-slate-500">No area records in current filter view.</div>`;
 
       // 3. Render Live Scrolling Feed
       document.getElementById("feedCountLabel").textContent = `${filtered.length} events`;
       const feed = document.getElementById("liveScamFeed");
-      feed.innerHTML = filtered
-        .slice(0, 30)
-        .map((r) => {
-          const borderClass =
-            r.risk_level === "HIGH_RISK"
-              ? "border-l-crimsoncore"
-              : r.risk_level === "SUSPICIOUS"
-              ? "border-l-ambercore"
-              : "border-l-emeraldcore";
-          const textColor =
-            r.risk_level === "HIGH_RISK"
-              ? "text-crimsoncore"
-              : r.risk_level === "SUSPICIOUS"
-              ? "text-ambercore"
-              : "text-emeraldcore";
-          return `
+      feed.innerHTML = filtered.length
+        ? filtered
+            .slice(0, 30)
+            .map((r) => {
+              const isLive = r.source_type === "LIVE_FIELD";
+              const isFeed = r.source_type === "LIVE_THREAT_FEED";
+              const borderClass =
+                r.risk_level === "HIGH_RISK"
+                  ? "border-l-crimsoncore"
+                  : r.risk_level === "SUSPICIOUS"
+                  ? "border-l-ambercore"
+                  : "border-l-emeraldcore";
+              const textColor =
+                r.risk_level === "HIGH_RISK"
+                  ? "text-crimsoncore"
+                  : r.risk_level === "SUSPICIOUS"
+                  ? "text-ambercore"
+                  : "text-emeraldcore";
+              const liveBadge = isLive
+                ? `<span class="px-1.5 py-0.5 rounded bg-cyancore/20 text-cyancore border border-cyancore/40 text-[9px]">LIVE GPS</span>`
+                : isFeed
+                ? `<span class="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-400/40 text-[9px]">LIVE FEED</span>`
+                : "";
+              return `
           <div class="p-3 rounded-xl bg-[#0B0E14]/75 border border-slate-800 border-l-4 ${borderClass}">
             <div class="flex items-center justify-between gap-2 text-[11px] font-mono">
-              <span class="font-bold ${textColor}">${escapeHtml(r.risk_level)} (${r.risk_score}%)</span>
+              <span class="font-bold ${textColor} flex items-center gap-1.5">${escapeHtml(r.risk_level)} (${r.risk_score}%) ${liveBadge}</span>
               <span class="text-slate-400">${escapeHtml(r.ward_area)}</span>
             </div>
             <div class="text-xs font-semibold text-white mt-1">${escapeHtml(r.scam_type)}</div>
@@ -1566,8 +2224,135 @@
             <div class="text-[10px] font-mono text-slate-500 mt-1.5">${escapeHtml(r.timestamp)} UTC</div>
           </div>
         `;
-        })
-        .join("");
+            })
+            .join("")
+        : `<div class="p-4 rounded-xl bg-[#0B0E14]/70 border border-slate-800 text-xs text-slate-400 text-center">No live field scans yet. Run a scan in Tab 1 to plot real-time GPS detections.</div>`;
+    }
+
+    // =========================================================================
+    // SCAM-RING & MULE NETWORK GRAPH (vis-network) & 1-CLICK ADVISORY
+    // =========================================================================
+    async function refreshNetworkGraph() {
+      const container = document.getElementById("cyberNetworkGraph");
+      const badgeEl = document.getElementById("graphStatsBadge");
+      if (!container) return;
+
+      try {
+        const res = await fetch("/api/network-graph?limit=120");
+        const data = await res.json();
+        const stats = data.stats || {};
+        badgeEl.textContent = `${stats.total_nodes || 0} nodes • ${stats.total_edges || 0} links • ${stats.upi_nodes || 0} UPIs • ${stats.ip_nodes || 0} IPs`;
+
+        if (typeof vis === "undefined" || !vis.Network) {
+          container.innerHTML = `<div class="p-6 text-xs font-mono text-slate-400">vis-network CDN unavailable offline. API returned ${stats.total_nodes || 0} nodes and ${stats.total_edges || 0} links.</div>`;
+          return;
+        }
+
+        const groupStyles = {
+          area: { color: { background: "#062B38", border: "#00D2FF", highlight: { background: "#00D2FF", border: "#FFFFFF" } }, font: { color: "#E0F7FF", size: 13, face: "Inter" }, shape: "dot", size: 22 },
+          scam_type: { color: { background: "#3B2806", border: "#FFB020", highlight: { background: "#FFB020", border: "#FFFFFF" } }, font: { color: "#FEF3C7", size: 12, face: "Inter" }, shape: "diamond", size: 18 },
+          upi: { color: { background: "#3D0A16", border: "#FF2A55", highlight: { background: "#FF2A55", border: "#FFFFFF" } }, font: { color: "#FFE4E6", size: 11, face: "JetBrains Mono" }, shape: "box", size: 16 },
+          ip: { color: { background: "#291242", border: "#A855F7", highlight: { background: "#A855F7", border: "#FFFFFF" } }, font: { color: "#F3E8FF", size: 11, face: "JetBrains Mono" }, shape: "triangle", size: 16 },
+          case: { color: { background: "#05331E", border: "#00E676", highlight: { background: "#00E676", border: "#FFFFFF" } }, font: { color: "#D1FAE5", size: 11, face: "JetBrains Mono" }, shape: "star", size: 20 },
+        };
+
+        const styledNodes = (data.nodes || []).map((n) => ({
+          ...n,
+          ...(groupStyles[n.group] || {}),
+          shadow: { enabled: true, color: "rgba(0, 210, 255, 0.35)", size: 12 },
+        }));
+
+        const styledEdges = (data.edges || []).map((e) => {
+          const isThreatEdge = e.kind === "ROUTES_TO" || e.kind === "FUNDS_SENT" || e.kind === "HOSTED_ON";
+          return {
+            from: e.from,
+            to: e.to,
+            label: e.label,
+            width: Math.min(4, 1 + Number(e.value || 1) * 0.4),
+            color: { color: isThreatEdge ? "#FF2A55" : "#00D2FF", opacity: 0.75, highlight: "#FFFFFF" },
+            font: { color: "#94A3B8", size: 9, strokeWidth: 0, face: "JetBrains Mono" },
+            arrows: { to: { enabled: true, scaleFactor: 0.55 } },
+            smooth: { type: "continuous" },
+          };
+        });
+
+        const options = {
+          physics: {
+            stabilization: { iterations: 120 },
+            barnesHut: { gravitationalConstant: -3800, springLength: 135, springConstant: 0.04 },
+          },
+          interaction: { hover: true, tooltipDelay: 120, navigationButtons: false },
+        };
+
+        if (visNetworkInstance) {
+          visNetworkInstance.setData({ nodes: styledNodes, edges: styledEdges });
+        } else {
+          visNetworkInstance = new vis.Network(container, { nodes: styledNodes, edges: styledEdges }, options);
+        }
+      } catch (err) {
+        badgeEl.textContent = "Graph load error";
+        console.error("Network graph error:", err);
+      }
+    }
+
+    function generateDistrictAdvisory() {
+      const payload = heatmapPayload || { summary: {}, area_counts: {}, top_scam_types: [] };
+      const sortedAreas = Object.values(payload.area_counts || {}).sort((a, b) => (b.high_risk - a.high_risk) || (b.total - a.total));
+      const hotspot = sortedAreas.length ? sortedAreas[0].ward_area : "Athagarh & Cuttack City";
+      const hotspotCount = sortedAreas.length ? sortedAreas[0].total : 0;
+      const topScam = (payload.top_scam_types && payload.top_scam_types.length)
+        ? payload.top_scam_types[0].scam_type
+        : "Fake RTO Challan APK / Digital Arrest";
+      const topScamCount = (payload.top_scam_types && payload.top_scam_types.length)
+        ? payload.top_scam_types[0].count
+        : 0;
+      const dateStr = new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+
+      generatedAdvisoryText = [
+        `🚨 *DISTRICT CYBER DEFENSE ALERT (${dateStr})*`,
+        `*SALTICOR Command Center | Cuttack–Athagarh Cyber Grid*`,
+        ``,
+        `📍 *Active Hotspot:* ${hotspot} (${hotspotCount} threat alerts logged)`,
+        `⚠️ *Top Fraud Trend:* ${topScam}${topScamCount ? ` (${topScamCount} recent detections)` : ""}`,
+        ``,
+        `🟠 *ଓଡ଼ିଆ ଜନସଚେତନତା ବାର୍ତ୍ତା (ODIA PUBLIC ADVISORY):*`,
+        `${hotspot} ଏବଂ କଟକ ଜିଲ୍ଲାରେ ବର୍ତ୍ତମାନ "${topScam}" ଜନିତ ସାଇବର ଠକେଇ ବୃଦ୍ଧି ପାଇଛି।`,
+        `• WhatsApp କିମ୍ବା SMS ରେ ଆସୁଥିବା କୌଣସି ଅଜଣା .apk ଫାଇଲ୍ (ଯଥା RTO Challan / Subhadra / KYC APK) ଇନଷ୍ଟଲ୍ କରନ୍ତୁ ନାହିଁ।`,
+        `• ପୋଲିସ, CBI କିମ୍ବା TRAI ନାମରେ ଆସୁଥିବା ଭିଡିଓ କଲ୍ ('Digital Arrest') କୁ ବିଶ୍ୱାସ କରନ୍ତୁ ନାହିଁ କିମ୍ବା ଟଙ୍କା ପଠାନ୍ତୁ ନାହିଁ।`,
+        `• ଠକେଇର ଶିକାର ହେଲେ ତୁରନ୍ତ ସୁବର୍ଣ୍ଣ ଘଣ୍ଟା (Golden Hour) ମଧ୍ୟରେ ଜାତୀୟ ସାଇବର ହେଲ୍ପଲାଇନ୍ *୧୯୩୦ (1930)* କୁ କଲ୍ କରନ୍ତୁ କିମ୍ବା cybercrime.gov.in ରେ ଅଭିଯୋଗ କରନ୍ତୁ।`,
+        ``,
+        `🔵 *ENGLISH OFFICIAL ADVISORY (PRESS / POLICE BROADCAST):*`,
+        `Citizens across ${hotspot} and adjoining blocks of Cuttack District are cautioned against a surge in "${topScam}" scams.`,
+        `1. Never install unverified .apk files sent via WhatsApp/SMS claiming to be RTO e-Challans, bank KYC updates, or welfare schemes.`,
+        `2. Law enforcement agencies (Police/CBI/Customs/RBI) NEVER conduct 'Digital Arrests' or demand verification deposits via video calls.`,
+        `3. In case of unauthorized UPI/bank debit, immediately report within the Golden Hour by dialing *1930* or filing at https://cybercrime.gov.in with UTR numbers.`,
+        ``,
+        `— Issued via SALTICOR Command Center | Cuttack–Athagarh Division`,
+      ].join("\n");
+
+      document.getElementById("advisoryTitle").textContent = `Official Broadcast: ${topScam} (${hotspot})`;
+      document.getElementById("advisoryPreviewText").textContent = generatedAdvisoryText;
+      document.getElementById("advisoryPanel").classList.remove("hidden");
+    }
+
+    async function copyDistrictAdvisory() {
+      if (!generatedAdvisoryText) generateDistrictAdvisory();
+      const labelEl = document.getElementById("copyAdvisoryLabel");
+      try {
+        await navigator.clipboard.writeText(generatedAdvisoryText);
+        labelEl.textContent = "Copied Official Advisory!";
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = generatedAdvisoryText;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        labelEl.textContent = "Copied Official Advisory!";
+      }
+      setTimeout(() => {
+        labelEl.textContent = "Copy Official Advisory (Odia + EN)";
+      }, 2500);
     }
 
     // =========================================================================
@@ -1576,8 +2361,10 @@
     document.addEventListener("DOMContentLoaded", () => {
       document.getElementById("radarForm").addEventListener("submit", handleRadarSubmit);
       document.getElementById("triageForm").addEventListener("submit", handleTriageSubmit);
+      document.getElementById("purgePinForm").addEventListener("submit", handlePurgeSubmit);
       initRadarFileDropZone();
       initDropZone();
+      initLiveGeolocation();
       refreshHeatmapData();
     });
   </script>

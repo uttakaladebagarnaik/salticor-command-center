@@ -6,3 +6,5 @@ fpdf2
 pydantic
 python-dotenv
 requests
+python-whois
+qrcode[pil]

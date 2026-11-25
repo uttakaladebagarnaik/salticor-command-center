@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import random
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -131,10 +133,23 @@ def init_db() -> None:
                 ward_area TEXT NOT NULL,
                 latitude REAL NOT NULL,
                 longitude REAL NOT NULL,
-                timestamp TEXT NOT NULL
+                timestamp TEXT NOT NULL,
+                source_type TEXT NOT NULL DEFAULT 'BASELINE_ARCHIVE',
+                resolved_ip TEXT DEFAULT NULL
             )
             """
         )
+
+        # Safe migration for existing databases created prior to source_type / resolved_ip
+        cols = {row["name"] for row in conn.execute("PRAGMA table_info(scam_reports)").fetchall()}
+        if "source_type" not in cols:
+            conn.execute(
+                "ALTER TABLE scam_reports ADD COLUMN source_type TEXT NOT NULL DEFAULT 'BASELINE_ARCHIVE'"
+            )
+        if "resolved_ip" not in cols:
+            conn.execute(
+                "ALTER TABLE scam_reports ADD COLUMN resolved_ip TEXT DEFAULT NULL"
+            )
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS triage_cases (
@@ -282,13 +297,13 @@ def _seed_scam_reports(conn: sqlite3.Connection) -> None:
         hours_ago = rng.randint(1, 240)
         mins_ago = rng.randint(0, 59)
         ts = (now - timedelta(hours=hours_ago, minutes=mins_ago)).strftime("%Y-%m-%d %H:%M:%S")
-        rows_to_insert.append((text, score, level, scam_type, area, lat, lon, ts))
+        rows_to_insert.append((text, score, level, scam_type, area, lat, lon, ts, "BASELINE_ARCHIVE"))
 
     conn.executemany(
         """
         INSERT INTO scam_reports
-            (input_text, risk_score, risk_level, scam_type, ward_area, latitude, longitude, timestamp)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            (input_text, risk_score, risk_level, scam_type, ward_area, latitude, longitude, timestamp, source_type)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         rows_to_insert,
     )
@@ -300,20 +315,30 @@ def insert_scam_report(
     risk_level: str,
     scam_type: str,
     ward_area: str,
+    latitude: float | None = None,
+    longitude: float | None = None,
+    source_type: str = "LIVE_FIELD",
+    resolved_ip: str | None = None,
 ) -> dict[str, Any]:
-    """Save a new scam scan report and return the persisted record."""
+    """Save a new scam scan report using live device coordinates when provided."""
     canonical_area = normalize_area(ward_area)
-    lat, lon = get_area_coordinates(canonical_area, jitter=True)
+    if latitude is not None and longitude is not None:
+        lat = round(float(latitude), 6)
+        lon = round(float(longitude), 6)
+    else:
+        lat, lon = get_area_coordinates(canonical_area, jitter=True)
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    allowed_sources = {"LIVE_FIELD", "BASELINE_ARCHIVE", "LIVE_THREAT_FEED"}
+    resolved_source = source_type if source_type in allowed_sources else "LIVE_FIELD"
 
     with get_db() as conn:
         cur = conn.execute(
             """
             INSERT INTO scam_reports
-                (input_text, risk_score, risk_level, scam_type, ward_area, latitude, longitude, timestamp)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                (input_text, risk_score, risk_level, scam_type, ward_area, latitude, longitude, timestamp, source_type, resolved_ip)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (input_text, risk_score, risk_level, scam_type, canonical_area, lat, lon, ts),
+            (input_text, risk_score, risk_level, scam_type, canonical_area, lat, lon, ts, resolved_source, resolved_ip),
         )
         new_id = cur.lastrowid
 
@@ -327,56 +352,137 @@ def insert_scam_report(
         "latitude": lat,
         "longitude": lon,
         "timestamp": ts,
+        "source_type": resolved_source,
+        "resolved_ip": resolved_ip,
     }
 
 
-def get_heatmap_data(limit: int = 200) -> dict[str, Any]:
+def purge_baseline_archive() -> int:
+    """Delete all BASELINE_ARCHIVE seeded rows so only 100% live field scans remain."""
+    with get_db() as conn:
+        cur = conn.execute("DELETE FROM scam_reports WHERE source_type = 'BASELINE_ARCHIVE'")
+        return int(cur.rowcount or 0)
+
+
+def insert_live_threat_feeds(entries: list[dict[str, Any]]) -> int:
+    """Deduplicate and persist live threat feed URLs as HIGH_RISK LIVE_THREAT_FEED reports."""
+    if not entries:
+        return 0
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    inserted = 0
+    with get_db() as conn:
+        existing = {
+            row["input_text"]
+            for row in conn.execute(
+                "SELECT input_text FROM scam_reports WHERE source_type = 'LIVE_THREAT_FEED'"
+            ).fetchall()
+        }
+        rows_to_add: list[tuple[Any, ...]] = []
+        for entry in entries:
+            url_text = str(entry["input_text"]).strip()
+            if not url_text or url_text in existing:
+                continue
+            existing.add(url_text)
+            area = normalize_area(entry.get("ward_area", "Cuttack City"))
+            lat, lon = get_area_coordinates(area, jitter=True)
+            rows_to_add.append(
+                (
+                    url_text,
+                    int(entry.get("risk_score", 93)),
+                    "HIGH_RISK",
+                    str(entry.get("scam_type", "Live Global Phishing Feed")),
+                    area,
+                    lat,
+                    lon,
+                    ts,
+                    "LIVE_THREAT_FEED",
+                    entry.get("resolved_ip"),
+                )
+            )
+        if rows_to_add:
+            conn.executemany(
+                """
+                INSERT INTO scam_reports
+                    (input_text, risk_score, risk_level, scam_type, ward_area, latitude, longitude, timestamp, source_type, resolved_ip)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows_to_add,
+            )
+            inserted = len(rows_to_add)
+    return inserted
+
+
+def get_heatmap_data(limit: int = 200, source_filter: str | None = None) -> dict[str, Any]:
     """Fetch recent scam reports and area-wise statistics for the district dashboard."""
+    where_clause = ""
+    params: tuple[Any, ...] = ()
+    if source_filter in {"LIVE_FIELD", "BASELINE_ARCHIVE", "LIVE_THREAT_FEED"}:
+        where_clause = "WHERE source_type = ?"
+        params = (source_filter,)
+
     with get_db() as conn:
         reports_rows = conn.execute(
-            """
+            f"""
             SELECT id, input_text, risk_score, risk_level, scam_type,
-                   ward_area, latitude, longitude, timestamp
+                   ward_area, latitude, longitude, timestamp, source_type
             FROM scam_reports
+            {where_clause}
             ORDER BY timestamp DESC, id DESC
             LIMIT ?
             """,
-            (limit,),
+            (*params, limit),
         ).fetchall()
 
         area_rows = conn.execute(
-            """
+            f"""
             SELECT
                 ward_area,
                 COUNT(*) AS total_count,
                 SUM(CASE WHEN risk_level = 'HIGH_RISK' THEN 1 ELSE 0 END) AS high_risk_count,
                 SUM(CASE WHEN risk_level = 'SUSPICIOUS' THEN 1 ELSE 0 END) AS suspicious_count,
                 SUM(CASE WHEN risk_level = 'SAFE' THEN 1 ELSE 0 END) AS safe_count,
-                ROUND(AVG(risk_score), 1) AS avg_risk_score
+                ROUND(AVG(risk_score), 1) AS avg_risk_score,
+                AVG(latitude) AS avg_lat,
+                AVG(longitude) AS avg_lon
             FROM scam_reports
+            {where_clause}
             GROUP BY ward_area
             ORDER BY total_count DESC
-            """
+            """,
+            params,
         ).fetchall()
 
         scam_type_rows = conn.execute(
-            """
+            f"""
             SELECT scam_type, COUNT(*) AS count
             FROM scam_reports
-            WHERE risk_level != 'SAFE'
+            {where_clause + ' AND' if where_clause else 'WHERE'} risk_level != 'SAFE'
             GROUP BY scam_type
             ORDER BY count DESC
             LIMIT 10
-            """
+            """,
+            params,
         ).fetchall()
 
         totals = conn.execute(
-            """
+            f"""
             SELECT
                 COUNT(*) AS total_reports,
                 SUM(CASE WHEN risk_level = 'HIGH_RISK' THEN 1 ELSE 0 END) AS high_risk_total,
                 SUM(CASE WHEN risk_level = 'SUSPICIOUS' THEN 1 ELSE 0 END) AS suspicious_total,
                 SUM(CASE WHEN risk_level = 'SAFE' THEN 1 ELSE 0 END) AS safe_total
+            FROM scam_reports
+            {where_clause}
+            """,
+            params,
+        ).fetchone()
+
+        source_totals = conn.execute(
+            """
+            SELECT
+                SUM(CASE WHEN source_type = 'LIVE_FIELD' THEN 1 ELSE 0 END) AS live_count,
+                SUM(CASE WHEN source_type = 'BASELINE_ARCHIVE' THEN 1 ELSE 0 END) AS baseline_count,
+                SUM(CASE WHEN source_type = 'LIVE_THREAT_FEED' THEN 1 ELSE 0 END) AS live_feed_count
             FROM scam_reports
             """
         ).fetchone()
@@ -385,7 +491,11 @@ def get_heatmap_data(limit: int = 200) -> dict[str, Any]:
     area_counts: dict[str, dict[str, Any]] = {}
     for row in area_rows:
         area_name = row["ward_area"]
-        center_lat, center_lon = get_area_coordinates(area_name, jitter=False)
+        if area_name in AREA_COORDINATES:
+            center_lat, center_lon = get_area_coordinates(area_name, jitter=False)
+        else:
+            center_lat = round(float(row["avg_lat"] or 20.5283), 6)
+            center_lon = round(float(row["avg_lon"] or 85.6264), 6)
         area_counts[area_name] = {
             "ward_area": area_name,
             "total": row["total_count"],
@@ -403,6 +513,9 @@ def get_heatmap_data(limit: int = 200) -> dict[str, Any]:
             "high_risk": totals["high_risk_total"] or 0,
             "suspicious": totals["suspicious_total"] or 0,
             "safe": totals["safe_total"] or 0,
+            "live_count": source_totals["live_count"] or 0,
+            "baseline_count": source_totals["baseline_count"] or 0,
+            "live_feed_count": source_totals["live_feed_count"] or 0,
         },
         "area_counts": area_counts,
         "top_scam_types": [dict(r) for r in scam_type_rows],
@@ -484,3 +597,155 @@ def list_triage_cases(limit: int = 25) -> list[dict[str, Any]]:
             (limit,),
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+def compute_case_verification_hash(case: dict[str, Any]) -> str:
+    """Compute a deterministic tamper-proof SHA-256 hash for a triage case record."""
+    canonical = "|".join(
+        [
+            "SALTICOR-V1",
+            str(case.get("id", "")),
+            str(case.get("victim_name", "")).strip(),
+            str(case.get("victim_phone", "")).strip(),
+            str(case.get("extracted_utr", "")).strip(),
+            str(case.get("scammer_upi", "")).strip(),
+            f"{float(case.get('total_amount') or 0.0):.2f}",
+            str(case.get("bank_name", "")).strip(),
+            str(case.get("created_at", "")).strip(),
+        ]
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def build_network_graph(limit: int = 120) -> dict[str, Any]:
+    """Build a lightweight Scam-Ring & Mule Network graph linking Areas, Scam Types, UPIs, IPs & Cases."""
+    with get_db() as conn:
+        report_rows = conn.execute(
+            """
+            SELECT id, input_text, risk_score, risk_level, scam_type, ward_area, source_type, resolved_ip
+            FROM scam_reports
+            WHERE risk_level != 'SAFE'
+            ORDER BY CASE
+                WHEN source_type = 'LIVE_FIELD' THEN 0
+                WHEN source_type = 'LIVE_THREAT_FEED' THEN 1
+                ELSE 2
+            END, id DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+
+        case_rows = conn.execute(
+            """
+            SELECT id, victim_name, extracted_utr, scammer_upi, total_amount, bank_name, incident_summary
+            FROM triage_cases
+            ORDER BY id DESC
+            LIMIT 25
+            """
+        ).fetchall()
+
+    nodes: dict[str, dict[str, Any]] = {}
+    edge_counts: dict[tuple[str, str, str], int] = {}
+
+    def _add_node(node_id: str, label: str, group: str, title: str, weight: int = 1) -> None:
+        if node_id in nodes:
+            nodes[node_id]["value"] += weight
+        else:
+            nodes[node_id] = {
+                "id": node_id,
+                "label": label,
+                "group": group,
+                "title": title,
+                "value": weight,
+            }
+
+    def _add_edge(src: str, dst: str, kind: str) -> None:
+        key = (src, dst, kind)
+        edge_counts[key] = edge_counts.get(key, 0) + 1
+
+    for r in report_rows:
+        area = r["ward_area"]
+        scam_type = r["scam_type"]
+        area_id = f"area:{area}"
+        scam_id = f"scam:{scam_type}"
+
+        _add_node(area_id, area, "area", f"Jurisdiction / Block: {area}", weight=2)
+        _add_node(scam_id, scam_type, "scam_type", f"Threat Vector: {scam_type} (Risk {r['risk_score']}%)", weight=2)
+        _add_edge(area_id, scam_id, "REPORTED_IN")
+
+        ips_found: set[str] = set()
+        if r["resolved_ip"]:
+            ips_found.add(str(r["resolved_ip"]).strip())
+        for ip_match in re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{2,5})?\b", r["input_text"] or ""):
+            if not ip_match.startswith(("0.", "127.", "255.")):
+                ips_found.add(ip_match)
+
+        for ip_val in ips_found:
+            ip_id = f"ip:{ip_val}"
+            _add_node(ip_id, ip_val, "ip", f"C2 / Phishing Server IP: {ip_val}", weight=2)
+            _add_edge(scam_id, ip_id, "HOSTED_ON")
+
+        for upi_match in re.findall(r"\b[a-zA-Z0-9.\-_]{2,40}@[a-zA-Z]{2,15}\b", r["input_text"] or ""):
+            if upi_match.startswith("@"):
+                continue
+            upi_clean = upi_match.lower()
+            upi_id = f"upi:{upi_clean}"
+            _add_node(upi_id, upi_clean, "upi", f"Suspect UPI / Handle: {upi_clean}", weight=2)
+            _add_edge(scam_id, upi_id, "ROUTES_TO")
+            _add_edge(area_id, upi_id, "TARGETED_BY")
+
+    for c in case_rows:
+        case_id = f"case:{c['id']}"
+        amt = float(c["total_amount"] or 0.0)
+        _add_node(
+            case_id,
+            f"Case #{c['id']} (Rs.{amt:,.0f})",
+            "case",
+            f"Triage Case #{c['id']} | Bank: {c['bank_name']} | UTR: {c['extracted_utr']}",
+            weight=3,
+        )
+
+        summary_lower = (c["incident_summary"] or "").lower()
+        for area in AREA_COORDINATES:
+            if area.lower() in summary_lower:
+                area_id = f"area:{area}"
+                _add_node(area_id, area, "area", f"Jurisdiction / Block: {area}", weight=1)
+                _add_edge(case_id, area_id, "FILED_IN")
+
+        for node_key, node_data in list(nodes.items()):
+            if node_data["group"] == "scam_type":
+                tokens = [t.lower() for t in node_data["label"].split() if len(t) >= 3]
+                if any(tok in summary_lower for tok in tokens[:2]):
+                    _add_edge(case_id, node_key, "INVOLVES")
+
+        for raw_upi in str(c["scammer_upi"] or "").split(","):
+            upi_clean = raw_upi.strip()
+            if not upi_clean or "pending" in upi_clean.lower() or "not clearly" in upi_clean.lower():
+                continue
+            upi_id = f"upi:{upi_clean.lower()}"
+            _add_node(upi_id, upi_clean, "upi", f"Beneficiary Mule UPI: {upi_clean}", weight=3)
+            _add_edge(case_id, upi_id, "FUNDS_SENT")
+
+    edges: list[dict[str, Any]] = []
+    for (src, dst, kind), count in edge_counts.items():
+        edge_label = f"{count}x" if count > 1 else kind.replace("_", " ").lower()
+        edges.append(
+            {
+                "from": src,
+                "to": dst,
+                "label": edge_label,
+                "kind": kind,
+                "value": count,
+            }
+        )
+
+    return {
+        "nodes": list(nodes.values()),
+        "edges": edges,
+        "stats": {
+            "total_nodes": len(nodes),
+            "total_edges": len(edges),
+            "upi_nodes": sum(1 for n in nodes.values() if n["group"] == "upi"),
+            "ip_nodes": sum(1 for n in nodes.values() if n["group"] == "ip"),
+        },
+    }

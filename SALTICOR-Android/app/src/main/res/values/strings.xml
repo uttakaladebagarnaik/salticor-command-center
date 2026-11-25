@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SALTICOR Sentinel</string>
+    <string name="listener_service_name">SALTICOR Sentinel Auto Scam Shield</string>
+    <string name="hero_title">SALTICOR SENTINEL — AUTO SCAM SHIELD</string>
+    <string name="hero_subtitle">By Uttakaladeba Garnaik • Zero-Leak On-Device Privacy Filter</string>
+    <string name="privacy_notice">Private chats never leave your device. Only messages matching URLs, .apk files, or high-risk scam patterns are scanned.</string>
+
+    <string name="section_defense_status">DEFENSE PERMISSIONS</string>
+    <string name="label_listener_perm">Notification Listener Permission</string>
+    <string name="desc_listener_perm">Monitors WhatsApp, SMS, Telegram &amp; Chrome alerts</string>
+    <string name="btn_enable_listener">Open Settings</string>
+    <string name="btn_enabled_listener">Settings</string>
+
+    <string name="label_location_perm">GPS Location Permission</string>
+    <string name="desc_location_perm">Pins active fraud hotspots to Command Center map</string>
+    <string name="btn_grant_location">Grant GPS</string>
+    <string name="btn_location_settings">GPS Settings</string>
+
+    <string name="label_alert_perm">Scam Alert Banner Permission</string>
+    <string name="desc_alert_perm">Triggers instant high-priority local warnings</string>
+    <string name="btn_grant_alerts">Allow Alerts</string>
+
+    <string name="status_active">ACTIVE</string>
+    <string name="status_action_required">ACTION REQUIRED</string>
+    <string name="status_coarse_only">COARSE ONLY</string>
+
+    <string name="section_live_feed">LIVE INTERCEPTED THREAT LOG</string>
+    <string name="btn_clear_log">Clear</string>
+    <string name="empty_log_title">Sentinel Armed &amp; Watching</string>
+    <string name="empty_log_desc">Incoming WhatsApp, SMS, Telegram, and browser notifications containing links, .apk installers, or scam keywords will appear here once intercepted and pinned to the SALTICOR Command Center map.</string>
+
+    <string name="channel_scam_alerts_name">SALTICOR High-Risk Scam Alerts</string>
+    <string name="channel_scam_alerts_desc">Urgent real-time warnings when incoming messages contain verified fraud or phishing links.</string>
+</resources>

@@ -2,14 +2,23 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+from datetime import datetime, timezone
 import hashlib
+import ipaddress
 import logging
 import os
 import re
+import socket
+import ssl
+import time
+from urllib.parse import urlparse
 import zipfile
 from pathlib import Path
 from typing import Any, Literal
 
+import requests
+import whois
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
@@ -53,7 +62,18 @@ class TriageVisionSchema(BaseModel):
     incident_summary: str
 
 
-def _get_gemini_client() -> genai.Client | None:
+class AudioScanSchema(BaseModel):
+    risk_score: int = Field(..., ge=0, le=100)
+    risk_level: Literal["SAFE", "SUSPICIOUS", "HIGH_RISK"]
+    scam_type: str
+    transcript_excerpt: str
+    red_flag_phrases: list[str] = Field(default_factory=list)
+    warning_english: str
+    warning_hindi: str
+    warning_odia: str
+
+
+def _get_gemini_client(timeout_ms: int = 12000) -> genai.Client | None:
     """Return an initialized Gemini client if a real API key is configured."""
     load_dotenv(dotenv_path=ENV_PATH, override=True)
     api_key = (os.getenv("GEMINI_API_KEY") or "").strip().strip('"').strip("'")
@@ -63,7 +83,7 @@ def _get_gemini_client() -> genai.Client | None:
     return genai.Client(
         api_key=api_key,
         http_options=types.HttpOptions(
-            timeout=12000,
+            timeout=max(10000, int(timeout_ms)),
             retry_options=types.HttpRetryOptions(attempts=1),
         ),
     )
@@ -863,3 +883,421 @@ def analyze_scam_image(
         print(f"[SALTICOR-AI FALLBACK] analyze_scam_image falling back -> {err_msg}", flush=True)
         logger.error("analyze_scam_image falling back to rule-based-fallback: %s", err_msg)
         return _fallback_image_scan(image_bytes, filename, sha256_hash, area)
+
+
+def _fallback_audio_scan(audio_bytes: bytes, filename: str, sha256_hash: str, area: str) -> dict[str, Any]:
+    """Deterministic fallback when Gemini Audio API is unavailable."""
+    meta_text = filename + " " + audio_bytes[:8192].decode("latin-1", errors="ignore")
+    rule_res = _rule_based_scan(meta_text, area)
+    red_flags: list[str] = []
+
+    if rule_res["risk_level"] == "HIGH_RISK":
+        red_flags = [f"Matched threat metadata in '{filename}': {rule_res['scam_type']}"]
+        excerpt = f"Audio metadata/filename triggered {rule_res['scam_type']} rule detection."
+    else:
+        rule_res = {
+            "risk_score": 56,
+            "risk_level": "SUSPICIOUS",
+            "scam_type": "Unverified Voice Call Recording",
+            "warning_english": (
+                f"CAUTION ({area} Offline Audio Fallback): Live Gemini audio transcription is unavailable for '{filename}'. "
+                "Remember: Police, CBI, TRAI, Customs, and RBI NEVER arrest or interrogate citizens over phone/WhatsApp calls "
+                "or demand money for verification. Hang up immediately and dial 1930."
+            ),
+            "warning_hindi": (
+                f"सावधानी: '{filename}' कॉल रिकॉर्डिंग का लाइव ऑडियो विश्लेषण उपलब्ध नहीं है। "
+                "याद रखें: पुलिस, CBI, TRAI या RBI कभी भी फोन या वीडियो कॉल पर 'डिजिटल अरेस्ट' नहीं करते और न ही पैसे मांगते हैं। तुरंत 1930 पर कॉल करें।"
+            ),
+            "warning_odia": (
+                f"ସତର୍କତା: '{filename}' କଲ୍ ରେକର୍ଡିଂର ଲାଇଭ୍ ଅଡିଓ ଯାଞ୍ଚ ବର୍ତ୍ତମାନ ଉପଲବ୍ଧ ନାହିଁ। "
+                "ମନେରଖନ୍ତୁ: ପୋଲିସ, CBI, TRAI କିମ୍ବା RBI କେବେବି ଫୋନ୍ କିମ୍ବା ଭିଡିଓ କଲରେ 'ଡିଜିଟାଲ ଆରେଷ୍ଟ' କରନ୍ତି ନାହିଁ କିମ୍ବା ଟଙ୍କା ମାଗନ୍ତି ନାହିଁ। ତୁରନ୍ତ ୧୯୩୦ (1930) କୁ କଲ୍ କରନ୍ତୁ।"
+            ),
+            "analysis_source": "rule-based-fallback",
+        }
+        red_flags = ["Offline audio verification: watch for fake CBI/Police/TRAI arrest threats or urgent UPI transfer demands."]
+        excerpt = "Live audio model unavailable; standard Digital Arrest & IVR safety advisory issued."
+
+    rule_res["forensics"] = {
+        "file_type": "AUDIO",
+        "filename": filename,
+        "sha256": sha256_hash,
+        "detected_permissions": [],
+        "leaked_urls": [],
+        "red_flag_phrases": red_flags,
+        "transcript_excerpt": excerpt,
+    }
+    return rule_res
+
+
+def analyze_scam_audio(
+    file_path: Path,
+    mime_type: str,
+    filename: str,
+    area: str = "Athagarh",
+) -> dict[str, Any]:
+    """Inspect a recorded phone call (.mp3/.wav/.m4a/.ogg) using Gemini Audio for Digital Arrest & vishing fraud."""
+    sha256_hash = compute_sha256(file_path)
+    audio_bytes = file_path.read_bytes()
+
+    client = _get_gemini_client(timeout_ms=24000)
+    if client is None:
+        return _fallback_audio_scan(audio_bytes, filename, sha256_hash, area)
+
+    prompt = (
+        "You are SALTICOR Cyber Defense AI protecting citizens in Cuttack District, Odisha, India "
+        f"(specifically monitoring {area}). Listen carefully to this uploaded phone call recording.\n"
+        "Detect if it is a fake CBI, Mumbai/Delhi Police, Narcotics/Customs, TRAI, RBI, or bank KYC/Digital Arrest coercion script, "
+        "vishing scam, or legitimate conversation.\n\n"
+        "Return strict JSON matching the schema with:\n"
+        "- risk_score: integer 0 to 100\n"
+        "- risk_level: one of SAFE, SUSPICIOUS, HIGH_RISK\n"
+        "- scam_type: concise threat category (e.g., Digital Arrest Voice Coercion, TRAI IVR Impersonation Scam, Bank KYC Vishing Call, or Safe Legitimate Call)\n"
+        "- transcript_excerpt: concise 1-3 sentence summary/transcription of what was spoken in the audio\n"
+        "- red_flag_phrases: list of verbatim or near-verbatim coercive/threatening red-flag sentences detected in the call (empty list if safe)\n"
+        "- warning_english: clear citizen advisory in English mentioning 1930 helpline if risky\n"
+        "- warning_hindi: clear natural advisory in Hindi (Devanagari script)\n"
+        "- warning_odia: clear natural advisory in proper Odia script (ଓଡ଼ିଆ ଲିପି)."
+    )
+
+    safe_mime = mime_type if mime_type and mime_type.startswith("audio/") else "audio/mpeg"
+    contents: list[Any] = [prompt, types.Part.from_bytes(data=audio_bytes, mime_type=safe_mime)]
+
+    try:
+        raw_text, used_model = _generate_with_fallback_models(
+            client=client,
+            contents=contents,
+            schema=AudioScanSchema,
+        )
+        parsed = AudioScanSchema.model_validate_json(raw_text)
+        score, level = _clamp_risk_level(parsed.risk_score, parsed.risk_level)
+        return {
+            "risk_score": score,
+            "risk_level": level,
+            "scam_type": parsed.scam_type.strip() or "Voice Call Scam Analysis",
+            "forensics": {
+                "file_type": "AUDIO",
+                "filename": filename,
+                "sha256": sha256_hash,
+                "detected_permissions": [],
+                "leaked_urls": [],
+                "red_flag_phrases": [p.strip() for p in parsed.red_flag_phrases if p.strip()],
+                "transcript_excerpt": parsed.transcript_excerpt.strip(),
+            },
+            "warning_english": parsed.warning_english.strip(),
+            "warning_hindi": parsed.warning_hindi.strip(),
+            "warning_odia": parsed.warning_odia.strip(),
+            "analysis_source": used_model,
+        }
+    except Exception as exc:
+        err_msg = f"{type(exc).__name__}: {exc}"
+        print(f"[SALTICOR-AI FALLBACK] analyze_scam_audio falling back -> {err_msg}", flush=True)
+        logger.error("analyze_scam_audio falling back to rule-based-fallback: %s", err_msg)
+        return _fallback_audio_scan(audio_bytes, filename, sha256_hash, area)
+
+
+# ---------------------------------------------------------------------------
+# Live Network, DNS, SSL & WHOIS Domain Telemetry (Strict 3-Second Budget)
+# ---------------------------------------------------------------------------
+
+_COMMON_BARE_TLDS = (
+    "com|in|org|net|gov|edu|co|io|xyz|top|live|click|info|shop|club|buzz|vip|"
+    "app|me|ly|gy|gd|link|site|online|tech|store|biz|uk|us|ai|dev|cloud|cc|tk"
+)
+_TWO_LEVEL_SLDS = {"co.in", "gov.in", "org.in", "ac.in", "nic.in", "in.net", "co.uk", "org.uk", "com.au"}
+
+
+def _extract_target_url_and_host(text: str) -> tuple[str | None, str | None]:
+    """Extract the first real URL or domain name from arbitrary SMS/URL text."""
+    # Ignore UPI handles and email addresses before matching bare domains
+    sanitized = re.sub(r"\b[A-Za-z0-9.\-_]+@[A-Za-z0-9.\-_]+\b", " ", text)
+
+    url_match = re.search(r"\b(hxxps?|https?)://[^\s\"'<>()]+", sanitized, flags=re.I)
+    if url_match:
+        raw_url = url_match.group(0)
+        raw_url = re.sub(r"^hxxp", "http", raw_url, flags=re.I).rstrip(".,;:)")
+        parsed = urlparse(raw_url)
+        host = (parsed.hostname or "").strip(".").lower()
+        if host and not host.endswith(".apk"):
+            return raw_url, host
+
+    bare_match = re.search(
+        rf"\b((?:[a-zA-Z0-9-]+\.)+(?:{_COMMON_BARE_TLDS}))(?::\d{{2,5}})?(?:[/?#][^\s\"'<>)]*)?",
+        sanitized,
+        flags=re.I,
+    )
+    if bare_match:
+        matched = bare_match.group(0).rstrip(".,;:)")
+        host = bare_match.group(1).lower()
+        return f"https://{matched}", host
+
+    return None, None
+
+
+def _registrable_domain(host: str) -> str:
+    """Reduce subdomains (e.g. login.sbi.co.in -> sbi.co.in) for WHOIS lookup."""
+    parts = [p for p in host.split(".") if p]
+    if len(parts) <= 2:
+        return host
+    last_two = ".".join(parts[-2:])
+    if last_two in _TWO_LEVEL_SLDS and len(parts) >= 3:
+        return ".".join(parts[-3:])
+    return last_two
+
+
+def _parse_creation_date(val: Any) -> datetime | None:
+    """Normalize python-whois creation_date (datetime, list, or ISO string) to UTC."""
+    if isinstance(val, list):
+        candidates = [d for d in (_parse_creation_date(item) for item in val) if d is not None]
+        return min(candidates) if candidates else None
+    if isinstance(val, datetime):
+        return val.replace(tzinfo=timezone.utc) if val.tzinfo is None else val.astimezone(timezone.utc)
+    if isinstance(val, str):
+        cleaned = val.strip().replace("Z", "+00:00")
+        try:
+            dt = datetime.fromisoformat(cleaned[:19])
+            return dt.replace(tzinfo=timezone.utc)
+        except ValueError:
+            return None
+    return None
+
+
+def _lookup_domain_age_days(host: str, timeout_s: float) -> int | None:
+    """Attempt WHOIS lookup (with quick RDAP fallback) within strict timeout."""
+    domain = _registrable_domain(host)
+    try:
+        ipaddress.ip_address(host)
+        return None
+    except ValueError:
+        pass
+
+    start = time.monotonic()
+    try:
+        w = whois.whois(domain)
+        created = _parse_creation_date(getattr(w, "creation_date", None))
+        if created is not None:
+            return max(0, (datetime.now(timezone.utc) - created).days)
+    except Exception:
+        pass
+
+    remaining = timeout_s - (time.monotonic() - start)
+    if remaining > 0.6:
+        try:
+            resp = requests.get(
+                f"https://rdap.org/domain/{domain}",
+                timeout=min(2.0, remaining),
+                headers={"Accept": "application/rdap+json, application/json"},
+            )
+            if resp.status_code == 200:
+                for ev in resp.json().get("events", []):
+                    if ev.get("eventAction") == "registration":
+                        created = _parse_creation_date(ev.get("eventDate"))
+                        if created is not None:
+                            return max(0, (datetime.now(timezone.utc) - created).days)
+        except Exception:
+            pass
+    return None
+
+
+def _is_blocked_literal_host(host: str) -> bool:
+    """Block literal private/loopback/link-local IPs and localhost before outbound probes."""
+    if host in {"localhost", "localhost.localdomain"}:
+        return True
+    try:
+        ip_obj = ipaddress.ip_address(host)
+        return ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved
+    except ValueError:
+        return False
+
+
+def _lookup_ssl_and_http(url: str, host: str, timeout_s: float) -> tuple[bool, int | None]:
+    """Verify valid HTTPS/TLS connectivity and HTTP response status within strict timeout."""
+    if _is_blocked_literal_host(host):
+        return False, None
+
+    ssl_active = False
+    http_status: int | None = None
+    headers = {"User-Agent": "SALTICOR-CyberRadar/1.0"}
+    https_target = url if url.lower().startswith("https://") else f"https://{host}"
+
+    start = time.monotonic()
+    try:
+        resp = requests.head(
+            https_target,
+            timeout=min(2.6, timeout_s),
+            allow_redirects=True,
+            verify=True,
+            headers=headers,
+        )
+        if resp.url.lower().startswith("https://"):
+            ssl_active = True
+        http_status = int(resp.status_code)
+        return ssl_active, http_status
+    except requests.exceptions.SSLError:
+        ssl_active = False
+    except Exception:
+        rem = timeout_s - (time.monotonic() - start)
+        if rem > 0.4:
+            try:
+                ctx = ssl.create_default_context()
+                with socket.create_connection((host, 443), timeout=min(1.5, rem)) as sock:
+                    with ctx.wrap_socket(sock, server_hostname=host):
+                        ssl_active = True
+            except Exception:
+                ssl_active = False
+
+    rem = timeout_s - (time.monotonic() - start)
+    if http_status is None and rem > 0.4:
+        http_target = url if url.lower().startswith("http://") else f"http://{host}"
+        try:
+            resp = requests.head(
+                http_target,
+                timeout=min(1.5, rem),
+                allow_redirects=True,
+                headers=headers,
+            )
+            http_status = int(resp.status_code)
+            if resp.url.lower().startswith("https://"):
+                ssl_active = True
+        except Exception:
+            pass
+
+    return ssl_active, http_status
+
+
+def inspect_network_telemetry(text: str, timeout_budget: float = 3.0) -> dict[str, Any] | None:
+    """Perform concurrent DNS, SSL/HTTP, and WHOIS domain-age lookup bounded to <= 3 seconds."""
+    target_url, host = _extract_target_url_and_host(text)
+    if not host or not target_url:
+        return None
+
+    deadline = time.monotonic() + timeout_budget
+    resolved_ip: str | None = None
+    domain_age_days: int | None = None
+    ssl_active = False
+    http_status: int | None = None
+
+    pool = ThreadPoolExecutor(max_workers=3)
+    try:
+        dns_future = pool.submit(socket.gethostbyname, host)
+        ssl_future = pool.submit(_lookup_ssl_and_http, target_url, host, max(0.8, timeout_budget - 0.2))
+        whois_future = pool.submit(_lookup_domain_age_days, host, max(0.8, timeout_budget - 0.2))
+
+        try:
+            resolved_ip = dns_future.result(timeout=max(0.2, min(1.8, deadline - time.monotonic())))
+        except Exception:
+            resolved_ip = None
+
+        rem_ssl = deadline - time.monotonic()
+        if rem_ssl > 0.05:
+            try:
+                ssl_active, http_status = ssl_future.result(timeout=rem_ssl)
+            except (FuturesTimeoutError, Exception):
+                pass
+
+        rem_whois = deadline - time.monotonic()
+        if rem_whois > 0.05:
+            try:
+                domain_age_days = whois_future.result(timeout=rem_whois)
+            except (FuturesTimeoutError, Exception):
+                domain_age_days = None
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+    return {
+        "domain": host,
+        "resolved_ip": resolved_ip,
+        "domain_age_days": domain_age_days,
+        "ssl_active": ssl_active,
+        "http_status": http_status,
+    }
+
+
+def quick_rule_scan(text: str, area: str = "Athagarh") -> dict[str, Any]:
+    """Instant zero-latency rule-based classification for 1-Tap Quick Siren citizen reports."""
+    res = _rule_based_scan(text, area)
+    res["analysis_source"] = "1-tap-quick-siren"
+    return res
+
+
+def fetch_live_threat_entries(timeout_s: float = 5.0, max_items: int = 10) -> tuple[list[dict[str, Any]], str]:
+    """Fetch top newly discovered phishing/malware URLs from public no-auth feeds within timeout."""
+    headers = {"User-Agent": "SALTICOR-ThreatGrid/1.0"}
+    raw_urls: list[str] = []
+    source_name = "openphish.com"
+
+    try:
+        resp = requests.get("https://openphish.com/feed.txt", timeout=min(4.5, timeout_s), headers=headers)
+        if resp.status_code == 200 and resp.text:
+            for line in resp.text.splitlines():
+                cleaned = line.strip()
+                if cleaned.startswith(("http://", "https://")) and cleaned not in raw_urls:
+                    raw_urls.append(cleaned)
+                    if len(raw_urls) >= 120:
+                        break
+    except Exception as exc:
+        logger.warning("OpenPhish live feed fetch failed: %s", exc)
+
+    # Optional secondary check on URLhaus (if auth key configured or endpoint returns 200)
+    if len(raw_urls) < max_items:
+        try:
+            urlhaus_headers = dict(headers)
+            auth_key = (os.getenv("URLHAUS_AUTH_KEY") or "").strip()
+            if auth_key:
+                urlhaus_headers["Auth-Key"] = auth_key
+            r2 = requests.get(
+                "https://urlhaus-api.abuse.ch/v1/urls/recent/",
+                timeout=min(3.0, timeout_s),
+                headers=urlhaus_headers,
+            )
+            if r2.status_code == 200:
+                for item in r2.json().get("urls", []):
+                    u = str(item.get("url") or "").strip()
+                    if u.startswith(("http://", "https://")) and u not in raw_urls:
+                        raw_urls.append(u)
+                source_name = "openphish+urlhaus" if source_name else "urlhaus"
+        except Exception:
+            pass
+
+    if not raw_urls:
+        return [], source_name
+
+    # Prioritize .apk and banking/UPI/phishing/credential URLs
+    def _priority(url: str) -> tuple[int, str]:
+        low = url.lower()
+        if ".apk" in low:
+            return (0, url)
+        if any(k in low for k in ("bank", "sbi", "hdfc", "icici", "axis", "upi", "paytm", "phonepe", "kyc", "wallet", "paypal", "chase")):
+            return (1, url)
+        if any(k in low for k in ("login", "signin", "verify", "secure", "account", "auth", "update", "telekom")):
+            return (2, url)
+        return (3, url)
+
+    prioritized = sorted(raw_urls, key=_priority)[:max_items]
+    areas = ("Athagarh", "Cuttack City", "Choudwar", "Banki", "Salipur", "Niali")
+
+    entries: list[dict[str, Any]] = []
+    for idx, u in enumerate(prioritized):
+        low = u.lower()
+        if ".apk" in low:
+            scam_type = "Live Malware APK Feed"
+            score = 97
+        elif any(k in low for k in ("bank", "sbi", "hdfc", "icici", "upi", "paytm", "phonepe", "kyc", "wallet", "paypal")):
+            scam_type = "Live Banking / Credential Phishing"
+            score = 94
+        elif any(k in low for k in ("login", "signin", "verify", "secure", "account", "auth", "update")):
+            scam_type = "Live Credential Phishing Feed"
+            score = 92
+        else:
+            scam_type = "Live Global Phishing Feed"
+            score = 90
+
+        entries.append(
+            {
+                "input_text": u,
+                "risk_score": score,
+                "scam_type": scam_type,
+                "ward_area": areas[idx % len(areas)],
+            }
+        )
+
+    return entries, source_name

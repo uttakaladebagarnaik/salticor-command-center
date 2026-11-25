@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import io
 from typing import Any
 
+import qrcode
 from fpdf import FPDF
 from fpdf.enums import XPos, YPos
+
+from database import compute_case_verification_hash
 
 
 def _safe_text(value: Any) -> str:
@@ -117,8 +121,8 @@ def _section_heading(pdf: FPDF, title: str) -> None:
     pdf.ln(2.5)
 
 
-def generate_triage_pdf(case: dict[str, Any]) -> bytes:
-    """Build the official Golden-Hour Bank Freeze Dossier PDF and return raw bytes."""
+def generate_triage_pdf(case: dict[str, Any], verify_base_url: str = "") -> bytes:
+    """Build the official Golden-Hour Bank Freeze Dossier PDF with embedded QR & SHA-256 integrity."""
     case_id = int(case["id"])
     created_at = _safe_text(case.get("created_at", ""))
     victim_name = _safe_text(case.get("victim_name", "Unknown"))
@@ -258,5 +262,50 @@ def generate_triage_pdf(case: dict[str, Any]) -> bytes:
     ]
     for item in checklist:
         pdf.cell(0, 5.5, f"  {item}", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    pdf.ln(4)
+
+    # 6. Tamper-Proof QR & SHA-256 Digital Evidence Integrity Block
+    if pdf.get_y() > 235:
+        pdf.add_page()
+
+    _section_heading(pdf, "5. DIGITAL EVIDENCE INTEGRITY & TAMPER-PROOF QR VERIFICATION")
+    verification_hash = compute_case_verification_hash(case)
+    base_clean = verify_base_url.rstrip("/") if verify_base_url else ""
+    verify_url = f"{base_clean}/verify/{case_id}" if base_clean else f"/verify/{case_id}"
+
+    qr = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=4, border=1)
+    qr.add_data(verify_url)
+    qr.make(fit=True)
+    qr_img = qr.make_image(fill_color="#0f172a", back_color="white").convert("RGB")
+    qr_buf = io.BytesIO()
+    qr_img.save(qr_buf, format="PNG")
+    qr_buf.seek(0)
+
+    box_y = pdf.get_y()
+    pdf.set_fill_color(248, 250, 252)
+    pdf.set_draw_color(148, 163, 184)
+    pdf.rect(12, box_y, 186, 29, style="DF")
+    pdf.image(qr_buf, x=15, y=box_y + 2.5, w=24, h=24)
+
+    pdf.set_xy(43, box_y + 3)
+    pdf.set_font("Helvetica", "B", 8.5)
+    pdf.set_text_color(15, 23, 42)
+    pdf.cell(150, 4.5, "VERIFIED BY SALTICOR DIGITAL FORENSICS (TAMPER-PROOF SEAL)", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    pdf.set_x(43)
+    pdf.set_font("Helvetica", "", 8)
+    pdf.set_text_color(71, 85, 105)
+    pdf.cell(150, 4.2, f"Verify Authenticity URL: {_safe_text(verify_url)}", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    pdf.set_x(43)
+    pdf.set_font("Helvetica", "B", 7.8)
+    pdf.set_text_color(30, 64, 175)
+    pdf.cell(150, 4.2, "Case Evidence SHA-256 Digest:", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    pdf.set_x(43)
+    pdf.set_font("Courier", "B", 7.6)
+    pdf.set_text_color(15, 23, 42)
+    pdf.multi_cell(150, 4.0, verification_hash, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
     return bytes(pdf.output())
