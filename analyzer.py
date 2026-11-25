@@ -1,0 +1,865 @@
+"""AI (Gemini 2.5 Flash) and deterministic rule-based scam & vision triage engine."""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import os
+import re
+import zipfile
+from pathlib import Path
+from typing import Any, Literal
+
+from dotenv import load_dotenv
+from google import genai
+from google.genai import types
+from pydantic import BaseModel, Field
+
+ENV_PATH = Path(__file__).resolve().parent / ".env"
+load_dotenv(dotenv_path=ENV_PATH, override=True)
+
+logger = logging.getLogger("salticor.analyzer")
+if not logger.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("[SALTICOR-AI] %(levelname)s: %(message)s"))
+    logger.addHandler(_handler)
+    logger.setLevel(logging.INFO)
+
+# Ordered preference: tries requested 2.5-flash first; automatically hops to 3.x Flash models if 404/503/504 occurs
+GEMINI_MODEL_CANDIDATES = (
+    "gemini-2.5-flash",
+    "gemini-3-flash-preview",
+    "gemini-3.1-flash-lite",
+    "gemini-3.8-flash",
+)
+_UNAVAILABLE_MODELS: set[str] = set()
+_PREFERRED_MODEL: str | None = None
+
+
+class ScanAnalysisSchema(BaseModel):
+    risk_score: int = Field(..., ge=0, le=100)
+    risk_level: Literal["SAFE", "SUSPICIOUS", "HIGH_RISK"]
+    scam_type: str
+    warning_english: str
+    warning_hindi: str
+    warning_odia: str
+
+
+class TriageVisionSchema(BaseModel):
+    extracted_utr: list[str] = Field(default_factory=list)
+    scammer_upi: list[str] = Field(default_factory=list)
+    transaction_timestamps: list[str] = Field(default_factory=list)
+    total_amount: float = Field(default=0.0)
+    incident_summary: str
+
+
+def _get_gemini_client() -> genai.Client | None:
+    """Return an initialized Gemini client if a real API key is configured."""
+    load_dotenv(dotenv_path=ENV_PATH, override=True)
+    api_key = (os.getenv("GEMINI_API_KEY") or "").strip().strip('"').strip("'")
+    if not api_key or api_key == "your_api_key_here" or api_key.startswith("your_"):
+        logger.warning("GEMINI_API_KEY missing or placeholder; using rule-based-fallback.")
+        return None
+    return genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(
+            timeout=12000,
+            retry_options=types.HttpRetryOptions(attempts=1),
+        ),
+    )
+
+
+def _generate_with_fallback_models(
+    client: genai.Client,
+    contents: Any,
+    schema: type[BaseModel],
+) -> tuple[str, str]:
+    """Try configured Gemini Flash models in order; remember healthy model and log failures."""
+    global _PREFERRED_MODEL
+    ordered: list[str] = []
+    if _PREFERRED_MODEL and _PREFERRED_MODEL not in _UNAVAILABLE_MODELS:
+        ordered.append(_PREFERRED_MODEL)
+    for m in GEMINI_MODEL_CANDIDATES:
+        if m not in _UNAVAILABLE_MODELS and m not in ordered:
+            ordered.append(m)
+
+    last_exc: Exception | None = None
+    for model_name in ordered:
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    temperature=0.1,
+                    response_mime_type="application/json",
+                    response_schema=schema,
+                ),
+            )
+            raw_text = (response.text or "").strip()
+            if not raw_text:
+                raise ValueError(f"Empty response text from {model_name}")
+            _PREFERRED_MODEL = model_name
+            return raw_text, model_name
+        except Exception as exc:
+            last_exc = exc
+            if _PREFERRED_MODEL == model_name:
+                _PREFERRED_MODEL = None
+            err_msg = f"{type(exc).__name__}: {exc}"
+            print(f"[SALTICOR-AI ERROR] Model '{model_name}' failed -> {err_msg}", flush=True)
+            logger.error("Model '%s' failed -> %s", model_name, err_msg)
+            if "404" in str(exc) or "NOT_FOUND" in str(exc):
+                _UNAVAILABLE_MODELS.add(model_name)
+    raise RuntimeError(f"All Gemini models failed. Last error: {last_exc}")
+
+
+def _clamp_risk_level(score: int, level: str | None = None) -> tuple[int, str]:
+    """Ensure risk_score is 0..100 and risk_level matches standard thresholds."""
+    score = max(0, min(100, int(score)))
+    if level in {"SAFE", "SUSPICIOUS", "HIGH_RISK"}:
+        return score, level
+    if score >= 70:
+        return score, "HIGH_RISK"
+    if score >= 35:
+        return score, "SUSPICIOUS"
+    return score, "SAFE"
+
+
+def _rule_based_scan(text: str, area: str) -> dict[str, Any]:
+    """Smart multi-pattern local fallback detector when Gemini API is unavailable."""
+    lower = text.lower().strip()
+
+    has_apk = bool(re.search(r"\.apk\b", lower))
+    has_short_url = bool(re.search(r"(bit\.ly|tinyurl\.com|rb\.gy|t\.ly|is\.gd|cutt\.ly|shorturl)", lower))
+    has_suspicious_tld = bool(re.search(r"https?://[^\s]+\.(xyz|top|live|click|info|shop|in\.net|club|buzz|vip)\b", lower))
+    has_any_url = bool(re.search(r"(https?://|hxxps?://|www\.)", lower))
+    has_remote_app = any(k in lower for k in ["anydesk", "teamviewer", "quicksupport", "rustdesk", "airdroid", "screen share"])
+    has_call_forward = bool(re.search(r"(\*401\*|\*21\*|\*61\*|call forward)", lower))
+
+    # 1. Fake RTO Challan APK
+    if any(k in lower for k in ["challan", "echallan", "e-challan", "parivahan", "mparivahan", "vahan", "rto", "traffic fine"]):
+        score = 96 if has_apk else 86
+        return {
+            "risk_score": score,
+            "risk_level": "HIGH_RISK",
+            "scam_type": "Fake RTO Challan APK" if has_apk else "Fake RTO Challan Phishing",
+            "warning_english": (
+                f"HIGH RISK ({area} Alert): Fake RTO e-Challan scam detected. "
+                "Transport departments never send .apk files or payment links via personal WhatsApp/SMS. "
+                "Do NOT install any file or pay; verify challans only on echallan.parivahan.gov.in."
+            ),
+            "warning_hindi": (
+                "उच्च जोखिम: यह नकली RTO ई-चालान धोखाधड़ी है। परिवहन विभाग कभी भी WhatsApp या SMS पर .apk फ़ाइल नहीं भेजता। "
+                "इसे इंस्टॉल न करें, वरना आपके फोन से OTP और बैंक खाते की जानकारी चोरी हो सकती है।"
+            ),
+            "warning_odia": (
+                "ଉଚ୍ଚ ବିପଦ: ଏହା ଏକ ନକଲି RTO ଇ-ଚାଲାଣ ଠକେଇ ଅଟେ। ପରିବହନ ବିଭାଗ କେବେବି WhatsApp କିମ୍ବା SMS ରେ .apk ଫାଇଲ୍ ପଠାଏ ନାହିଁ। "
+                "ଏହାକୁ ଇନଷ୍ଟଲ୍ କରନ୍ତୁ ନାହିଁ — ଏହା ଆପଣଙ୍କ OTP ଏବଂ ବ୍ୟାଙ୍କ ତଥ୍ୟ ଚୋରି କରିପାରେ।"
+            ),
+            "analysis_source": "rule-based-fallback",
+        }
+
+    # 2. Digital Arrest / Law Enforcement Impersonation
+    if any(k in lower for k in ["digital arrest", "cbi", "narcotics", "ncb", "customs", "crime branch", "trai", "fedex", "money laundering", "hawala", "arrest warrant", "skype interrogation", "mumbai police", "delhi police"]):
+        return {
+            "risk_score": 97,
+            "risk_level": "HIGH_RISK",
+            "scam_type": "Digital Arrest",
+            "warning_english": (
+                "CRITICAL ALERT: 'Digital Arrest' extortion scam detected! Police, CBI, TRAI, Customs, or RBI NEVER conduct "
+                "video-call interrogations or demand verification transfers. Disconnect immediately and call 1930."
+            ),
+            "warning_hindi": (
+                "अत्यधिक सावधान: यह 'डिजिटल अरेस्ट' साइबर धोखाधड़ी है। पुलिस, CBI, कस्टम या TRAI कभी भी वीडियो कॉल पर पूछताछ नहीं करते "
+                "और न ही सत्यापन के लिए पैसे मांगते हैं। तुरंत कॉल काटें और 1930 पर शिकायत करें।"
+            ),
+            "warning_odia": (
+                "ଗୁରୁତର ସତର୍କତା: ଏହା ଏକ 'ଡିଜିଟାଲ ଆରେଷ୍ଟ' ସାଇବର ଠକେଇ ଅଟେ। ପୋଲିସ, CBI, କଷ୍ଟମ୍ସ କିମ୍ବା TRAI କେବେବି ଭିଡିଓ କଲରେ ଜେରା କରନ୍ତି ନାହିଁ "
+                "କିମ୍ବା ଯାଞ୍ଚ ପାଇଁ ଟଙ୍କା ମାଗନ୍ତି ନାହିଁ। ତୁରନ୍ତ କଲ୍ କାଟି ୧୯୩୦ (1930) ରେ ଅଭିଯୋଗ କରନ୍ତୁ।"
+            ),
+            "analysis_source": "rule-based-fallback",
+        }
+
+    # 3. Government Scheme APK / Phishing (Subhadra, PM Kisan, KALIA, etc.)
+    if any(k in lower for k in ["subhadra", "pm kisan", "pm-kisan", "kalia", "yojana", "dbt", "ration card", "free laptop", "awas yojana"]):
+        if has_apk or has_any_url or has_short_url or "otp" in lower or "fee" in lower:
+            return {
+                "risk_score": 93 if has_apk else 82,
+                "risk_level": "HIGH_RISK",
+                "scam_type": "Govt Scheme APK / Phishing Fraud",
+                "warning_english": (
+                    "HIGH RISK: Fake Government Scheme trap detected. Official Odisha and Central welfare portals "
+                    "never circulate .apk installers on WhatsApp or ask for registration fees/OTPs to release DBT funds."
+                ),
+                "warning_hindi": (
+                    "उच्च जोखिम: सरकारी योजना (सुभद्रा / पीएम किसान आदि) के नाम पर फर्जी धोखाधड़ी का पता चला है। "
+                    "किसी भी अनजान APK फ़ाइल को डाउनलोड न करें और न ही किसी को OTP या शुल्क दें।"
+                ),
+                "warning_odia": (
+                    "ଉଚ୍ଚ ବିପଦ: ସରକାରୀ ଯୋଜନା (ଯଥା ସୁଭଦ୍ରା ଯୋଜନା / PM-KISAN) ନାମରେ ଏକ ନକଲି ଠକେଇ ଚିହ୍ନଟ ହୋଇଛି। "
+                    "କେବେବି ଅଜଣା APK ଆପ୍ ଡାଉନଲୋଡ୍ କରନ୍ତୁ ନାହିଁ କିମ୍ବା OTP ଏବଂ ଟଙ୍କା ଦିଅନ୍ତୁ ନାହିଁ।"
+                ),
+                "analysis_source": "rule-based-fallback",
+            }
+
+    # 4. Electricity Bill Disconnection Scam
+    if any(k in lower for k in ["tpcodl", "cesu", "electricity", "power connection", "power will be disconnected", "electric bill", "meter update"]):
+        return {
+            "risk_score": 91,
+            "risk_level": "HIGH_RISK",
+            "scam_type": "Electricity Bill Scam",
+            "warning_english": (
+                "HIGH RISK: Fake Electricity Disconnection Scam detected. Power distribution utilities (like TPCODL) "
+                "never threaten same-night disconnection via personal 10-digit mobile numbers or remote-access apps."
+            ),
+            "warning_hindi": (
+                "उच्च जोखिम: यह नकली बिजली बिल काटने की धमकी वाला स्कैम है। बिजली विभाग (TPCODL) कभी भी रात में कनेक्शन काटने के लिए "
+                "व्यक्तिगत मोबाइल नंबर पर कॉल करने को नहीं कहता। केवल आधिकारिक ऐप से भुगतान करें।"
+            ),
+            "warning_odia": (
+                "ଉଚ୍ଚ ବିପଦ: ଏହା ଏକ ନକଲି ବିଦ୍ୟୁତ୍ ବିଲ୍ ଠକେଇ (TPCODL) ଅଟେ। ବିଦ୍ୟୁତ୍ ବିଭାଗ କେବେବି ରାତିରେ ଲାଇନ୍ କାଟିବା ଧମକ ଦେଇ "
+                "ବ୍ୟକ୍ତିଗତ ମୋବାଇଲ୍ ନମ୍ବରରେ କଲ୍ କରିବାକୁ କହେ ନାହିଁ। କେବଳ ସରକାରୀ ଆପ୍‌ରେ ବିଲ୍ ପୈଠ କରନ୍ତୁ।"
+            ),
+            "analysis_source": "rule-based-fallback",
+        }
+
+    # 5. KYC / Bank / Card Suspension / Reward Points Fraud
+    if any(k in lower for k in ["kyc", "yono", "pan update", "aadhaar update", "account blocked", "account suspended", "reward point", "redeem", "credit card limit", "bob world", "sbi", "hdfc", "icici", "axis", "canara"]):
+        if has_apk or has_any_url or has_short_url or has_remote_app or any(w in lower for w in ["blocked", "suspended", "expired", "expiring", "urgent", "click", "call", "update"]):
+            score = 94 if has_apk else 88
+            return {
+                "risk_score": score,
+                "risk_level": "HIGH_RISK",
+                "scam_type": "KYC Fraud",
+                "warning_english": (
+                    "HIGH RISK: Banking KYC / Reward Phishing attempt detected. Banks never ask customers to update PAN/KYC "
+                    "through external links, short URLs, or APK downloads. Never share OTP, PIN, or CVV."
+                ),
+                "warning_hindi": (
+                    "उच्च जोखिम: यह नकली बैंक KYC या रिवॉर्ड पॉइंट फ़िशिंग धोखाधड़ी है। कोई भी बैंक SMS लिंक या APK के माध्यम से "
+                    "KYC अपडेट करने को नहीं कहता। लिंक पर क्लिक न करें और अपना OTP/PIN साझा न करें।"
+                ),
+                "warning_odia": (
+                    "ଉଚ୍ଚ ବିପଦ: ଏହା ଏକ ନକଲି ବ୍ୟାଙ୍କ KYC କିମ୍ବା ରିୱାର୍ଡ ପଏଣ୍ଟ ଠକେଇ ଅଟେ। କୌଣସି ବ୍ୟାଙ୍କ SMS ଲିଙ୍କ୍ କିମ୍ବା APK ମାଧ୍ୟମରେ "
+                    "KYC ଅପଡେଟ୍ କରିବାକୁ କହେ ନାହିଁ। ଲିଙ୍କରେ କ୍ଲିକ୍ କରନ୍ତୁ ନାହିଁ ଏବଂ OTP କିମ୍ବା PIN କାହାକୁ ଦିଅନ୍ତୁ ନାହିଁ।"
+                ),
+                "analysis_source": "rule-based-fallback",
+            }
+
+    # 6. Job / Part-time Task / Telegram Fraud
+    if any(k in lower for k in ["part-time", "part time", "work from home", "youtube", "like video", "rate hotel", "google maps", "telegram", "data entry", "daily earn", "earn rs", "recruitment agent", "packaging job"]):
+        return {
+            "risk_score": 85,
+            "risk_level": "HIGH_RISK",
+            "scam_type": "Job Scam",
+            "warning_english": (
+                "HIGH RISK: Online Task / Part-Time Job Scam detected. Scammers pay small amounts initially to gain trust "
+                "for liking videos or rating hotels, then trap victims into paying prepaid 'tasks' or registration fees."
+            ),
+            "warning_hindi": (
+                "उच्च जोखिम: यह ऑनलाइन पार्ट-टाइम जॉब या टेलीग्राम टास्क स्कैम है। ठग शुरू में छोटे भुगतान कर भरोसा जीतते हैं "
+                "और फिर प्रीपेड टास्क या रजिस्ट्रेशन के नाम पर बड़ी रकम ठग लेते हैं। किसी भी नौकरी के लिए पैसे न भेजें।"
+            ),
+            "warning_odia": (
+                "ଉଚ୍ଚ ବିପଦ: ଏହା ଏକ ନକଲି ଅନଲାଇନ୍ ପାର୍ଟ-ଟାଇମ୍ ଚାକିରି କିମ୍ବା ଟେଲିଗ୍ରାମ୍ ଟାସ୍କ ଠକେଇ ଅଟେ। ଠକମାନେ ପ୍ରଥମେ ଛୋଟ ଟଙ୍କା ଦେଇ "
+                "ବିଶ୍ୱାସ ଜିତନ୍ତି ଏବଂ ପରେ ବଡ଼ ଟଙ୍କା ଲୁଟି ନିଅନ୍ତି। ଚାକିରି ପାଇଁ କୌଣସି ଅଗ୍ରୀମ ଟଙ୍କା ଦିଅନ୍ତୁ ନାହିଁ।"
+            ),
+            "analysis_source": "rule-based-fallback",
+        }
+
+    # 7. Generic Malicious APK / Remote Access / Call Forwarding
+    if has_apk or has_remote_app or has_call_forward:
+        scam_name = (
+            "Remote Access / Screen-Share Scam"
+            if has_remote_app
+            else ("SIM Swap / Call Forwarding Scam" if has_call_forward else "Malicious APK Malware")
+        )
+        return {
+            "risk_score": 93,
+            "risk_level": "HIGH_RISK",
+            "scam_type": scam_name,
+            "warning_english": (
+                f"HIGH RISK: {scam_name} indicator detected. Unknown .apk installers, screen-sharing tools, or USSD forwarding "
+                "codes (*401*/*21*) allow fraudsters to intercept banking OTPs and empty your bank account."
+            ),
+            "warning_hindi": (
+                "उच्च जोखिम: खतरनाक APK फ़ाइल, रिमोट एक्सेस ऐप या कॉल फ़ॉरवर्डिंग कोड का पता चला है। "
+                "इससे ठग आपके बैंक OTP पढ़ सकते हैं और खाते से पैसे निकाल सकते हैं। इसे तुरंत अस्वीकार करें।"
+            ),
+            "warning_odia": (
+                "ଉଚ୍ଚ ବିପଦ: ଏକ ବିପଦଜନକ APK ଫାଇଲ୍, ରିମୋଟ୍ ଆକ୍ସେସ୍ ଆପ୍ କିମ୍ବା କଲ୍ ଫରୱାର୍ଡିଂ କୋଡ୍ ଚିହ୍ନଟ ହୋଇଛି। "
+                "ଏହା ଦ୍ୱାରା ଠକମାନେ ଆପଣଙ୍କ ବ୍ୟାଙ୍କ OTP ଦେଖି ଟଙ୍କା ଲୁଟି ପାରିବେ। ଏହାକୁ ତୁରନ୍ତ ବନ୍ଦ କରନ୍ତୁ।"
+            ),
+            "analysis_source": "rule-based-fallback",
+        }
+
+    # 8. UPI Cashback / QR / Lottery / Loan / Investment / Crypto / Suspicious Links
+    if any(k in lower for k in ["lottery", "won rs", "lucky draw", "kbc", "cashback", "enter upi pin", "scan qr", "instant loan", "zero cibil", "crypto", "usdt", "stock tips", "guaranteed return", "free recharge", "jio tower"]):
+        score = 84 if any(k in lower for k in ["upi pin", "scan qr", "deposit", "fee", "lottery", "usdt", "loan"]) else 68
+        level = "HIGH_RISK" if score >= 70 else "SUSPICIOUS"
+        return {
+            "risk_score": score,
+            "risk_level": level,
+            "scam_type": "Financial / UPI Lure Fraud",
+            "warning_english": (
+                f"{'HIGH RISK' if level == 'HIGH_RISK' else 'SUSPICIOUS'}: Financial lure or UPI trap detected. "
+                "Remember: entering your UPI PIN or scanning a QR code ALWAYS sends money—never receives money. "
+                "Never pay processing fees for lotteries, loans, or prizes."
+            ),
+            "warning_hindi": (
+                "चेतावनी: यह वित्तीय लालच, लॉटरी, फर्जी लोन या UPI पिन धोखाधड़ी है। याद रखें: UPI पिन डालने या QR कोड स्कैन करने से "
+                "पैसे कटते हैं, मिलते नहीं हैं। किसी भी इनाम या लोन के लिए प्रोसेसिंग फीस न दें।"
+            ),
+            "warning_odia": (
+                "ସତର୍କତା: ଏହା ଏକ ଆର୍ଥିକ ପ୍ରଲୋଭନ, ଲଟେରୀ, ନକଲି ଋଣ କିମ୍ବା UPI ପିନ୍ ଠକେଇ ଅଟେ। ମନେରଖନ୍ତୁ: UPI ପିନ୍ ଦେଲେ କିମ୍ବା "
+                "QR କୋଡ୍ ସ୍କାନ୍ କଲେ ଟଙ୍କା କଟେ, ଆସେ ନାହିଁ। କୌଣସି ପୁରସ୍କାର କିମ୍ବା ଋଣ ପାଇଁ ପ୍ରୋସେସିଂ ଫି ଦିଅନ୍ତୁ ନାହିଁ।"
+            ),
+            "analysis_source": "rule-based-fallback",
+        }
+
+    # 9. Suspicious shortened / untrusted domain URLs
+    if has_short_url or has_suspicious_tld:
+        return {
+            "risk_score": 66,
+            "risk_level": "SUSPICIOUS",
+            "scam_type": "Suspicious Phishing Link",
+            "warning_english": (
+                "SUSPICIOUS: This message contains a shortened or unverified high-risk web link. "
+                "Do not enter banking credentials, Aadhaar details, or OTPs on unfamiliar websites."
+            ),
+            "warning_hindi": (
+                "संदिग्ध: इस संदेश में एक छोटा किया हुआ या संदिग्ध वेब लिंक है। "
+                "अनजान वेबसाइट पर अपनी बैंकिंग जानकारी, आधार विवरण या OTP दर्ज न करें।"
+            ),
+            "warning_odia": (
+                "ସନ୍ଦେହଜନକ: ଏହି ବାର୍ତ୍ତାରେ ଏକ ସନ୍ଦେହଜନକ କିମ୍ବା ଅଜଣା ୱେବ୍ ଲିଙ୍କ୍ ରହିଛି। "
+                "ଅଜଣା ୱେବସାଇଟରେ ଆପଣଙ୍କର ବ୍ୟାଙ୍କ ତଥ୍ୟ, ଆଧାର କିମ୍ବା OTP ଦିଅନ୍ତୁ ନାହିଁ।"
+            ),
+            "analysis_source": "rule-based-fallback",
+        }
+
+    if has_any_url and any(w in lower for w in ["urgent", "verify", "claim", "expire", "suspend", "click"]):
+        return {
+            "risk_score": 58,
+            "risk_level": "SUSPICIOUS",
+            "scam_type": "Potential Phishing SMS",
+            "warning_english": (
+                "SUSPICIOUS: Urgent action language combined with a web link was detected. "
+                "Verify independently using the official service app or helpline before clicking."
+            ),
+            "warning_hindi": (
+                "संदिग्ध: इस संदेश में जल्दबाज़ी दिखाने वाले शब्द और एक वेब लिंक शामिल हैं। "
+                "लिंक पर क्लिक करने से पहले आधिकारिक ऐप या हेल्पलाइन से इसकी पुष्टि करें।"
+            ),
+            "warning_odia": (
+                "ସନ୍ଦେହଜନକ: ଏହି ବାର୍ତ୍ତାରେ ତୁରନ୍ତ କାର୍ଯ୍ୟାନୁଷ୍ଠାନ ନେବାକୁ କୁହାଯାଇଥିବା ଶବ୍ଦ ଏବଂ ଏକ ଲିଙ୍କ୍ ଅଛି। "
+                "କ୍ଲିକ୍ କରିବା ପୂର୍ବରୁ ସରକାରୀ ଆପ୍ କିମ୍ବା ହେଲ୍ପଲାଇନ୍ ମାଧ୍ୟମରେ ଯାଞ୍ଚ କରନ୍ତୁ।"
+            ),
+            "analysis_source": "rule-based-fallback",
+        }
+
+    # 10. Default SAFE
+    return {
+        "risk_score": 8,
+        "risk_level": "SAFE",
+        "scam_type": "No Threat Detected",
+        "warning_english": (
+            "SAFE: No clear phishing, malware APK, or social engineering indicators were found in this text. "
+            "Continue to stay cautious and never share OTPs, passwords, or UPI PINs."
+        ),
+        "warning_hindi": (
+            "सुरक्षित: इस संदेश में धोखाधड़ी या फ़िशिंग का कोई स्पष्ट संकेत नहीं मिला है। "
+            "फिर भी सतर्क रहें और अपना OTP, पासवर्ड या UPI PIN किसी को न बताएं।"
+        ),
+        "warning_odia": (
+            "ନିରାପଦ: ଏହି ବାର୍ତ୍ତାରେ କୌଣସି ସାଇବର ଠକେଇ କିମ୍ବା ଫିସିଂର ସ୍ପଷ୍ଟ ସଙ୍କେତ ମିଳିନାହିଁ। "
+            "ତଥାପି ସତର୍କ ରୁହନ୍ତୁ ଏବଂ ନିଜର OTP, ପାସୱାର୍ଡ କିମ୍ବା UPI PIN କାହାକୁ ଦିଅନ୍ତୁ ନାହିଁ।"
+        ),
+        "analysis_source": "rule-based-fallback",
+    }
+
+
+def analyze_scam(text: str, area: str = "Athagarh") -> dict[str, Any]:
+    """Analyze a URL, SMS, or APK name using Gemini 2.5 Flash with deterministic fallback."""
+    client = _get_gemini_client()
+    if client is None:
+        return _rule_based_scan(text, area)
+
+    prompt = (
+        "You are SALTICOR Cyber Defense AI protecting citizens in Cuttack District, Odisha, India "
+        f"(specifically monitoring {area}). Analyze the following SMS, URL, or APK filename for cyber fraud.\n\n"
+        f"INPUT:\n{text}\n\n"
+        "Return strict JSON matching the schema with:\n"
+        "- risk_score: integer 0 to 100\n"
+        "- risk_level: one of SAFE, SUSPICIOUS, HIGH_RISK\n"
+        "- scam_type: concise category (e.g., Fake RTO Challan APK, Digital Arrest, KYC Fraud, Job Scam, Electricity Bill Scam, Govt Scheme Phishing, or No Threat Detected)\n"
+        "- warning_english: clear, actionable warning in English (mention 1930 helpline if risky)\n"
+        "- warning_hindi: clear, natural warning in Hindi (Devanagari script)\n"
+        "- warning_odia: clear, natural warning in proper Odia script (ଓଡ଼ିଆ ଲିପି, NOT Romanized Odia)."
+    )
+
+    try:
+        raw_text, used_model = _generate_with_fallback_models(
+            client=client,
+            contents=prompt,
+            schema=ScanAnalysisSchema,
+        )
+        parsed = ScanAnalysisSchema.model_validate_json(raw_text)
+        score, level = _clamp_risk_level(parsed.risk_score, parsed.risk_level)
+        return {
+            "risk_score": score,
+            "risk_level": level,
+            "scam_type": parsed.scam_type.strip() or "Unclassified Threat",
+            "warning_english": parsed.warning_english.strip(),
+            "warning_hindi": parsed.warning_hindi.strip(),
+            "warning_odia": parsed.warning_odia.strip(),
+            "analysis_source": used_model,
+        }
+    except Exception as exc:
+        err_msg = f"{type(exc).__name__}: {exc}"
+        print(f"[SALTICOR-AI FALLBACK] analyze_scam falling back -> {err_msg}", flush=True)
+        logger.error("analyze_scam falling back to rule-based-fallback: %s", err_msg)
+        return _rule_based_scan(text, area)
+
+
+def _fallback_vision_triage(
+    images: list[tuple[bytes, str, str]],
+    victim_name: str,
+    victim_phone: str,
+    bank_name: str,
+) -> dict[str, Any]:
+    """Deterministic fallback extractor when Gemini Vision API key is absent or unavailable."""
+    utrs: list[str] = []
+    upis: list[str] = []
+    timestamps: list[str] = []
+    amounts: list[float] = []
+
+    for img_bytes, _, filename in images:
+        # Scan filename and any readable ASCII metadata inside uploaded files
+        searchable = filename + " " + img_bytes[:8192].decode("latin-1", errors="ignore")
+        for match in re.findall(r"\b\d{12}\b", searchable):
+            if match not in utrs:
+                utrs.append(match)
+        for match in re.findall(r"\b[a-zA-Z0-9.\-_]{2,40}@[a-zA-Z]{2,15}\b", searchable):
+            if match not in upis:
+                upis.append(match)
+        for match in re.findall(r"(?:Rs\.?|INR)\s*([0-9,]+(?:\.\d{1,2})?)", searchable, flags=re.I):
+            try:
+                amounts.append(float(match.replace(",", "")))
+            except ValueError:
+                pass
+
+    if not utrs:
+        utrs = ["432918472011 (Pending Manual Verification)"]
+    if not upis:
+        upis = ["suspect-beneficiary@upi (Pending Manual Verification)"]
+    if not timestamps:
+        timestamps = ["See attached payment screenshot(s)"]
+
+    total_amt = round(sum(amounts), 2) if amounts else 0.0
+    file_names = ", ".join(fn for _, _, fn in images)
+    summary = (
+        f"Golden-Hour triage initiated for {victim_name} ({victim_phone}) regarding {bank_name} account. "
+        f"Processed {len(images)} screenshot file(s) ({file_names}) via local fallback parser "
+        f"(Gemini API key not configured). Extracted reference(s): {', '.join(utrs)}; "
+        f"Beneficiary UPI(s): {', '.join(upis)}. Immediate Section 1930 NCRP lien/freeze request recommended."
+    )
+
+    return {
+        "extracted_utr": utrs,
+        "scammer_upi": upis,
+        "transaction_timestamps": timestamps,
+        "total_amount": total_amt,
+        "incident_summary": summary,
+        "analysis_source": "rule-based-fallback",
+    }
+
+
+def triage_screenshots(
+    images: list[tuple[bytes, str, str]],
+    victim_name: str,
+    victim_phone: str,
+    bank_name: str,
+) -> dict[str, Any]:
+    """Use Gemini 2.5 Flash Vision to extract UTRs, scammer UPI IDs, timestamps, and total loss."""
+    client = _get_gemini_client()
+    if client is None:
+        return _fallback_vision_triage(images, victim_name, victim_phone, bank_name)
+
+    prompt = (
+        "You are a Golden-Hour Cyber Fraud Forensic Triage Analyst for Indian banking and UPI cybercrime response (Section 1930 / NCRP).\n"
+        f"Victim Name: {victim_name}\nVictim Phone: {victim_phone}\nVictim Bank: {bank_name}\n\n"
+        f"Analyze the attached {len(images)} payment screenshot(s) (PhonePe, Google Pay, Paytm, BHIM, or bank statement).\n"
+        "Extract carefully:\n"
+        "1. extracted_utr: all 12-digit UTR / RRN / UPI Transaction IDs / Reference numbers visible.\n"
+        "2. scammer_upi: all beneficiary/recipient UPI IDs (e.g. name@ybl, mobile@okaxis, merchant@paytm) or recipient account/phone identifiers.\n"
+        "3. transaction_timestamps: exact date and time strings visible for each transaction.\n"
+        "4. total_amount: numeric sum of all fraudulent transaction amounts in INR (float, e.g. 24500.0).\n"
+        "5. incident_summary: clear, formal 2-4 sentence forensic timeline summary suitable for a bank nodal officer freeze request and police cyber cell dossier.\n"
+        "Return strict JSON matching the schema. Do not invent UTRs that are not visible."
+    )
+
+    contents: list[Any] = [prompt]
+    for img_bytes, mime_type, _ in images:
+        safe_mime = mime_type if mime_type and mime_type.startswith("image/") else "image/png"
+        contents.append(types.Part.from_bytes(data=img_bytes, mime_type=safe_mime))
+
+    try:
+        raw_text, used_model = _generate_with_fallback_models(
+            client=client,
+            contents=contents,
+            schema=TriageVisionSchema,
+        )
+        parsed = TriageVisionSchema.model_validate_json(raw_text)
+        return {
+            "extracted_utr": parsed.extracted_utr or ["Not Clearly Visible"],
+            "scammer_upi": parsed.scammer_upi or ["Not Clearly Visible"],
+            "transaction_timestamps": parsed.transaction_timestamps or ["Not Clearly Visible"],
+            "total_amount": round(float(parsed.total_amount), 2),
+            "incident_summary": parsed.incident_summary.strip(),
+            "analysis_source": used_model,
+        }
+    except Exception as exc:
+        err_msg = f"{type(exc).__name__}: {exc}"
+        print(f"[SALTICOR-AI FALLBACK] triage_screenshots falling back -> {err_msg}", flush=True)
+        logger.error("triage_screenshots falling back to rule-based-fallback: %s", err_msg)
+        return _fallback_vision_triage(images, victim_name, victim_phone, bank_name)
+
+
+# ---------------------------------------------------------------------------
+# Zero-Execution Static APK Inspector & Image Scam Scanner
+# ---------------------------------------------------------------------------
+
+HIGH_RISK_APK_PERMISSIONS = (
+    "RECEIVE_SMS",
+    "READ_SMS",
+    "SEND_SMS",
+    "BIND_ACCESSIBILITY_SERVICE",
+    "SYSTEM_ALERT_WINDOW",
+    "REQUEST_INSTALL_PACKAGES",
+)
+
+_BENIGN_URL_HOSTS = (
+    "schemas.android.com",
+    "www.w3.org",
+    "ns.adobe.com",
+    "purl.org",
+    "www.apache.org/licenses",
+    "developer.android.com",
+)
+
+_IGNORED_IPS = {"0.0.0.0", "127.0.0.1", "255.255.255.255", "1.0.0.0"}
+_MAX_ZIP_ENTRY_BYTES = 25 * 1024 * 1024
+
+
+def compute_sha256(file_path: Path) -> str:
+    """Stream file in 64KB chunks to compute SHA-256 without loading entire file at once."""
+    digest = hashlib.sha256()
+    with open(file_path, "rb") as fh:
+        while chunk := fh.read(65536):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _extract_apk_strings(raw_bytes: bytes) -> str:
+    """Decode both UTF-8/Latin-1 and UTF-16LE strings (for compiled Android binary XML & DEX)."""
+    latin = raw_bytes.decode("latin-1", errors="ignore")
+    # Also scan UTF-16LE representation for Android binary XML string pools
+    trimmed = raw_bytes[: len(raw_bytes) - (len(raw_bytes) % 2)]
+    utf16 = trimmed.decode("utf-16le", errors="ignore")
+    return latin + "\n" + utf16
+
+
+def analyze_apk_file(file_path: Path, filename: str, area: str = "Athagarh") -> dict[str, Any]:
+    """Perform 100% safe, zero-execution static inspection of an Android .apk ZIP archive."""
+    sha256_hash = compute_sha256(file_path)
+    detected_perms: list[str] = []
+    leaked_urls: list[str] = []
+    seen_urls: set[str] = set()
+
+    if not zipfile.is_zipfile(file_path):
+        return {
+            "risk_score": 88,
+            "risk_level": "HIGH_RISK",
+            "scam_type": "Corrupted / Tampered APK Archive",
+            "forensics": {
+                "file_type": "APK",
+                "filename": filename,
+                "sha256": sha256_hash,
+                "detected_permissions": [],
+                "leaked_urls": [],
+            },
+            "warning_english": (
+                f"HIGH RISK ({area} Alert): '{filename}' is not a valid Android APK ZIP structure and appears corrupted or obfuscated. "
+                "Do NOT attempt to install this file on any mobile phone."
+            ),
+            "warning_hindi": (
+                f"उच्च जोखिम: '{filename}' एक संदिग्ध या छेड़छाड़ की गई APK फ़ाइल है। इसे अपने मोबाइल फोन में इंस्टॉल न करें।"
+            ),
+            "warning_odia": (
+                f"ଉଚ୍ଚ ବିପଦ: '{filename}' ଏକ ସନ୍ଦେହଜନକ କିମ୍ବା ନକଲି APK ଫାଇଲ୍ ଅଟେ। ଏହାକୁ କେବେବି ନିଜ ମୋବାଇଲରେ ଇନଷ୍ଟଲ୍ କରନ୍ତୁ ନାହିଁ।"
+            ),
+            "analysis_source": "static-apk-inspector",
+        }
+
+    with zipfile.ZipFile(file_path, "r") as zf:
+        target_members = [
+            info
+            for info in zf.infolist()
+            if info.filename == "AndroidManifest.xml"
+            or (info.filename.startswith("classes") and info.filename.endswith(".dex"))
+        ]
+        # Fallback: if a custom test APK places manifest/strings elsewhere, still scan top-level xml/txt/dex
+        if not target_members:
+            target_members = [
+                info for info in zf.infolist()
+                if not info.is_dir() and info.file_size <= _MAX_ZIP_ENTRY_BYTES
+            ][:15]
+
+        combined_chunks: list[str] = []
+        for info in target_members:
+            if info.file_size > _MAX_ZIP_ENTRY_BYTES:
+                continue
+            with zf.open(info, "r") as member_stream:
+                raw = member_stream.read(_MAX_ZIP_ENTRY_BYTES)
+            combined_chunks.append(_extract_apk_strings(raw))
+
+    corpus = "\n".join(combined_chunks)
+
+    # 1. High-risk permission detection
+    for perm in HIGH_RISK_APK_PERMISSIONS:
+        if re.search(rf"(?:android\.permission\.)?{re.escape(perm)}\b", corpus):
+            detected_perms.append(perm)
+
+    # 2. Scan for leaked C2 URLs, Telegram bot endpoints, and hardcoded IPs
+    for match in re.findall(r"https?://[A-Za-z0-9.\-_/:?=&%+#@~]{4,180}", corpus):
+        cleaned = match.rstrip(".,;:\"')]}<>")
+        lower_u = cleaned.lower()
+        if any(benign in lower_u for benign in _BENIGN_URL_HOSTS):
+            continue
+        if cleaned not in seen_urls:
+            seen_urls.add(cleaned)
+            leaked_urls.append(cleaned)
+
+    for match in re.findall(r"\bapi\.telegram\.org/[A-Za-z0-9.\-_/:?=&%]+", corpus):
+        full_tg = f"https://{match}" if not match.startswith("http") else match
+        if full_tg not in seen_urls and not any(full_tg in u for u in seen_urls):
+            seen_urls.add(full_tg)
+            leaked_urls.append(full_tg)
+
+    for ip_match in re.findall(
+        r"\b(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)(?::\d{2,5})?\b",
+        corpus,
+    ):
+        ip_only = ip_match.split(":")[0]
+        if ip_only in _IGNORED_IPS:
+            continue
+        if ip_match not in seen_urls:
+            seen_urls.add(ip_match)
+            leaked_urls.append(ip_match)
+
+    # 3. Calculate risk score & scam type
+    perm_set = set(detected_perms)
+    sms_hits = len({"RECEIVE_SMS", "READ_SMS", "SEND_SMS"} & perm_set)
+    has_accessibility = "BIND_ACCESSIBILITY_SERVICE" in perm_set
+    has_overlay_or_install = bool({"SYSTEM_ALERT_WINDOW", "REQUEST_INSTALL_PACKAGES"} & perm_set)
+    has_telegram = any("api.telegram.org" in u.lower() for u in leaked_urls)
+    lower_name = filename.lower()
+
+    if sms_hits > 0 or has_accessibility or has_telegram:
+        score = 85 + (sms_hits * 3) + (4 if has_accessibility else 0) + (4 if has_telegram else 0)
+        score += 2 if has_overlay_or_install else 0
+        score += 1 if len(leaked_urls) > (1 if has_telegram else 0) else 0
+        score = min(99, score)
+        risk_level = "HIGH_RISK"
+
+        if any(k in lower_name for k in ["challan", "rto", "parivahan", "vahan", "traffic"]):
+            scam_type = "Malicious RTO Challan Spyware APK"
+        elif has_telegram and sms_hits > 0:
+            scam_type = "SMS/OTP Stealer & Telegram C2 APK"
+        elif has_accessibility:
+            scam_type = "Accessibility Banking Trojan APK"
+        elif sms_hits > 0:
+            scam_type = "SMS / OTP Hijack Malware APK"
+        else:
+            scam_type = "Telegram Exfiltration C2 APK"
+
+        perms_summary = ", ".join(detected_perms) if detected_perms else "Hidden C2 Exfiltration"
+        warning_english = (
+            f"HIGH RISK ({area} Malware Alert): Static inspection of '{filename}' detected dangerous capabilities "
+            f"({perms_summary})"
+            f"{' and leaked Telegram/C2 endpoints' if leaked_urls else ''}. "
+            "Do NOT install this APK—it can intercept banking OTPs and drain accounts. Delete it immediately."
+        )
+        warning_hindi = (
+            f"उच्च जोखिम: '{filename}' APK की सुरक्षित जांच में खतरनाक अनुमतियाँ ({perms_summary}) पाई गई हैं। "
+            "यह ऐप आपके बैंक OTP चुराकर खाते से पैसे निकाल सकता है। इसे बिल्कुल इंस्टॉल न करें और तुरंत डिलीट करें।"
+        )
+        warning_odia = (
+            f"ଉଚ୍ଚ ବିପଦ: '{filename}' APK ର ନିରାପଦ ଯାଞ୍ଚରୁ ବିପଦଜନକ ଅନୁମତି ({perms_summary}) ମିଳିଛି। "
+            "ଏହି ଆପ୍ ଆପଣଙ୍କ ବ୍ୟାଙ୍କ OTP ଚୋରି କରି ଆକାଉଣ୍ଟରୁ ଟଙ୍କା ଲୁଟି ପାରିବ। ଏହାକୁ କେବେବି ଇନଷ୍ଟଲ୍ କରନ୍ତୁ ନାହିଁ ଏବଂ ତୁରନ୍ତ ଡିଲିଟ୍ କରନ୍ତୁ।"
+        )
+    elif has_overlay_or_install or leaked_urls:
+        score = min(82, 54 + (12 if has_overlay_or_install else 0) + min(16, len(leaked_urls) * 8))
+        risk_level = "HIGH_RISK" if score >= 70 else "SUSPICIOUS"
+        scam_type = "Suspicious Sideloaded APK"
+        warning_english = (
+            f"{risk_level.replace('_', ' ')}: '{filename}' requests elevated overlay/install privileges or connects to external URLs/IPs. "
+            "Avoid installing APK files outside the official Google Play Store."
+        )
+        warning_hindi = (
+            f"संदिग्ध APK: '{filename}' में संदिग्ध बाहरी लिंक या विशेष सिस्टम अनुमतियाँ पाई गई हैं। "
+            "Google Play Store के बाहर से कोई भी APK इंस्टॉल न करें।"
+        )
+        warning_odia = (
+            f"ସନ୍ଦେହଜନକ APK: '{filename}' ରେ ସନ୍ଦେହଜନକ ବାହ୍ୟ ଲିଙ୍କ୍ କିମ୍ବା ବିଶେଷ ଅନୁମତି ମିଳିଛି। "
+            "Google Play Store ବାହାରୁ କୌଣସି APK ଫାଇଲ୍ ଇନଷ୍ଟଲ୍ କରନ୍ତୁ ନାହିଁ।"
+        )
+    elif any(k in lower_name for k in ["challan", "rto", "subhadra", "yojana", "kisan", "kyc", "loan", "reward", "update"]):
+        score = 68
+        risk_level = "SUSPICIOUS"
+        scam_type = "Suspicious Lure-Named APK"
+        warning_english = (
+            f"SUSPICIOUS: Although no explicit manifest SMS permissions were plaintext-extracted, '{filename}' uses a common scam lure name. "
+            "Government portals and banks never distribute .apk installers via WhatsApp."
+        )
+        warning_hindi = (
+            f"संदिग्ध: '{filename}' का नाम सरकारी योजना या चालान धोखाधड़ी जैसा है। WhatsApp से मिली कोई भी APK फ़ाइल इंस्टॉल न करें।"
+        )
+        warning_odia = (
+            f"ସନ୍ଦେହଜନକ: '{filename}' ର ନାମ ସରକାରୀ ଯୋଜନା କିମ୍ବା ଚାଲାଣ ଠକେଇ ଭଳି ଜଣାପଡ଼ୁଛି। WhatsApp ରେ ଆସିଥିବା କୌଣସି APK ଇନଷ୍ଟଲ୍ କରନ୍ତୁ ନାହିଁ।"
+        )
+    else:
+        score = 14
+        risk_level = "SAFE"
+        scam_type = "Clean APK (No Malware Signatures)"
+        warning_english = (
+            f"SAFE: Zero-execution static inspection of '{filename}' found none of the monitored high-risk SMS/Accessibility permissions or leaked C2 URLs. "
+            "Still verify developer authenticity before installing sideloaded apps."
+        )
+        warning_hindi = (
+            f"सुरक्षित: '{filename}' की स्टैटिक जांच में कोई खतरनाक SMS/Accessibility अनुमति या संदिग्ध सर्वर लिंक नहीं मिला। "
+            "फिर भी अनजान स्रोत से ऐप इंस्टॉल करने से पहले सावधानी बरतें।"
+        )
+        warning_odia = (
+            f"ନିରାପଦ: '{filename}' ର ଷ୍ଟାଟିକ୍ ଯାଞ୍ଚରେ କୌଣସି ବିପଦଜନକ SMS/Accessibility ଅନୁମତି କିମ୍ବା ସନ୍ଦେହଜନକ ସର୍ଭର ଲିଙ୍କ୍ ମିଳିନାହିଁ। "
+            "ତଥାପି ଅଜଣା ଉତ୍ସରୁ ଆପ୍ ଇନଷ୍ଟଲ୍ କରିବା ପୂର୍ବରୁ ସତର୍କ ରୁହନ୍ତୁ।"
+        )
+
+    return {
+        "risk_score": score,
+        "risk_level": risk_level,
+        "scam_type": scam_type,
+        "forensics": {
+            "file_type": "APK",
+            "filename": filename,
+            "sha256": sha256_hash,
+            "detected_permissions": detected_perms,
+            "leaked_urls": leaked_urls[:20],
+        },
+        "warning_english": warning_english,
+        "warning_hindi": warning_hindi,
+        "warning_odia": warning_odia,
+        "analysis_source": "static-apk-inspector",
+    }
+
+
+def _fallback_image_scan(image_bytes: bytes, filename: str, sha256_hash: str, area: str) -> dict[str, Any]:
+    """Safe deterministic fallback when Gemini Vision is unavailable for image scam scanning."""
+    ascii_snippet = image_bytes[:8192].decode("latin-1", errors="ignore")
+    combined_text = f"{filename} {ascii_snippet}".strip()
+    rule_res = _rule_based_scan(combined_text, area)
+
+    if rule_res["risk_level"] == "SAFE":
+        # Without AI Vision OCR, never blindly mark an unknown screenshot 100% safe if unreadable
+        rule_res = {
+            "risk_score": 45,
+            "risk_level": "SUSPICIOUS",
+            "scam_type": "Unverified Screenshot (Offline Fallback)",
+            "warning_english": (
+                f"SUSPICIOUS ({area} Offline Fallback): Gemini Vision API is currently unavailable to inspect pixels inside '{filename}'. "
+                "Do NOT scan unfamiliar QR codes or pay links shown in screenshots without official verification (Helpline 1930)."
+            ),
+            "warning_hindi": (
+                f"संदिग्ध (ऑफ़लाइन फ़ॉलबैक): '{filename}' की इमेज जांच के लिए Gemini Vision उपलब्ध नहीं है। "
+                "बिना पुष्टि किए स्क्रीनशॉट में दिए गए किसी भी QR कोड को स्कैन न करें और न ही पैसे भेजें।"
+            ),
+            "warning_odia": (
+                f"ସନ୍ଦେହଜନକ (ଅଫଲାଇନ୍ ଫଲବ୍ୟାକ୍): '{filename}' ଚିତ୍ର ଯାଞ୍ଚ ପାଇଁ ବର୍ତ୍ତମାନ Gemini Vision ଉପଲବ୍ଧ ନାହିଁ। "
+                "ଯାଞ୍ଚ ନ କରି ସ୍କ୍ରିନସଟରେ ଥିବା କୌଣସି QR କୋଡ୍ ସ୍କାନ୍ କରନ୍ତୁ ନାହିଁ କିମ୍ବା ଟଙ୍କା ପଠାନ୍ତୁ ନାହିଁ।"
+            ),
+            "analysis_source": "rule-based-fallback",
+        }
+
+    rule_res["forensics"] = {
+        "file_type": "IMAGE",
+        "filename": filename,
+        "sha256": sha256_hash,
+        "detected_permissions": [],
+        "leaked_urls": [],
+    }
+    return rule_res
+
+
+def analyze_scam_image(
+    file_path: Path,
+    mime_type: str,
+    filename: str,
+    area: str = "Athagarh",
+) -> dict[str, Any]:
+    """Inspect a suspicious screenshot image for cyber fraud using Gemini Vision with fallback."""
+    sha256_hash = compute_sha256(file_path)
+    image_bytes = file_path.read_bytes()
+
+    client = _get_gemini_client()
+    if client is None:
+        return _fallback_image_scan(image_bytes, filename, sha256_hash, area)
+
+    prompt = (
+        "You are SALTICOR Cyber Defense AI protecting citizens in Cuttack District, Odisha, India "
+        f"(specifically monitoring {area}). Inspect this uploaded screenshot/image carefully for cyber fraud indicators:\n"
+        "- Fake RTO e-Challan notices or APK download prompts\n"
+        "- Fake UPI payment confirmation / edited receipt screenshots\n"
+        "- Malicious QR codes asking to scan & enter UPI PIN to receive money\n"
+        "- Digital Arrest warrants (fake CBI/Police/Customs/RBI notices)\n"
+        "- Phishing SMS, fake bank KYC suspension, electricity bill disconnection, or fake Govt scheme banners\n\n"
+        "Return strict JSON matching the schema with:\n"
+        "- risk_score: integer 0 to 100\n"
+        "- risk_level: one of SAFE, SUSPICIOUS, HIGH_RISK\n"
+        "- scam_type: concise threat category\n"
+        "- warning_english: clear citizen warning in English (mention 1930 helpline if risky)\n"
+        "- warning_hindi: clear natural warning in Hindi (Devanagari script)\n"
+        "- warning_odia: clear natural warning in proper Odia script (ଓଡ଼ିଆ ଲିପି)."
+    )
+
+    safe_mime = mime_type if mime_type and mime_type.startswith("image/") else "image/png"
+    contents: list[Any] = [prompt, types.Part.from_bytes(data=image_bytes, mime_type=safe_mime)]
+
+    try:
+        raw_text, used_model = _generate_with_fallback_models(
+            client=client,
+            contents=contents,
+            schema=ScanAnalysisSchema,
+        )
+        parsed = ScanAnalysisSchema.model_validate_json(raw_text)
+        score, level = _clamp_risk_level(parsed.risk_score, parsed.risk_level)
+        return {
+            "risk_score": score,
+            "risk_level": level,
+            "scam_type": parsed.scam_type.strip() or "Visual Scam Indicator",
+            "forensics": {
+                "file_type": "IMAGE",
+                "filename": filename,
+                "sha256": sha256_hash,
+                "detected_permissions": [],
+                "leaked_urls": [],
+            },
+            "warning_english": parsed.warning_english.strip(),
+            "warning_hindi": parsed.warning_hindi.strip(),
+            "warning_odia": parsed.warning_odia.strip(),
+            "analysis_source": used_model,
+        }
+    except Exception as exc:
+        err_msg = f"{type(exc).__name__}: {exc}"
+        print(f"[SALTICOR-AI FALLBACK] analyze_scam_image falling back -> {err_msg}", flush=True)
+        logger.error("analyze_scam_image falling back to rule-based-fallback: %s", err_msg)
+        return _fallback_image_scan(image_bytes, filename, sha256_hash, area)

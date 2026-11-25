@@ -1,0 +1,24 @@
+# Secrets & Environment
+.env
+.env.local
+
+# Local SQLite Database (auto-created & seeded on boot)
+*.db
+*.sqlite
+*.sqlite3
+salticor.db
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
