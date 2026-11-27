@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Generator
+from zoneinfo import ZoneInfo
 
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.getenv("SALTICOR_DB_PATH", str(BASE_DIR / "salticor.db")))
@@ -437,7 +438,7 @@ def insert_scam_report(
         lon = round(float(longitude), 6)
     else:
         lat, lon = get_area_coordinates(canonical_area, jitter=True, district=resolved_dist)
-    ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    ts = datetime.now(ZoneInfo("Asia/Kolkata")).strftime("%Y-%m-%d %H:%M:%S IST")
     allowed_sources = {"LIVE_FIELD", "BASELINE_ARCHIVE", "LIVE_THREAT_FEED"}
     resolved_source = source_type if source_type in allowed_sources else "LIVE_FIELD"
 
