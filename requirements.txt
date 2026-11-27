@@ -9,3 +9,5 @@ requests
 python-whois
 qrcode[pil]
 slowapi
+uharfbuzz
+tzdata

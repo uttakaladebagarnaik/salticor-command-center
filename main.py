@@ -58,7 +58,7 @@ from database import (  # noqa: E402
     purge_baseline_archive,
     purge_demo_records,
 )
-from pdf_generator import generate_triage_pdf  # noqa: E402
+from pdf_generator import generate_triage_pdf, to_ist_timestamp  # noqa: E402
 
 STATIC_DIR = BASE_DIR / "static"
 
@@ -748,12 +748,12 @@ def verify_case_page(case_id: int) -> HTMLResponse:
         return HTMLResponse(content=not_found_html, status_code=404)
 
     sha256_hash = compute_case_verification_hash(case)
-    masked_victim = html.escape(_mask_name(case["victim_name"]))
-    masked_phone = html.escape(_mask_phone(case["victim_phone"]))
-    bank_esc = html.escape(str(case["bank_name"]))
-    utr_esc = html.escape(str(case["extracted_utr"]))
-    upi_esc = html.escape(str(case["scammer_upi"]))
-    created_esc = html.escape(str(case["created_at"]))
+    masked_victim = html.escape(_mask_name(html.unescape(str(case["victim_name"]))))
+    masked_phone = html.escape(_mask_phone(html.unescape(str(case["victim_phone"]))))
+    bank_esc = html.escape(html.unescape(str(case["bank_name"])))
+    utr_esc = html.escape(html.unescape(str(case["extracted_utr"])))
+    upi_esc = html.escape(html.unescape(str(case["scammer_upi"])))
+    created_esc = html.escape(to_ist_timestamp(case["created_at"]))
     amt_str = f"Rs. {float(case['total_amount'] or 0.0):,.2f}"
 
     verified_html = f"""<!DOCTYPE html>
@@ -788,7 +788,7 @@ def verify_case_page(case_id: int) -> HTMLResponse:
     <p class="sub">Cryptographic Authenticity &amp; Tamper-Proof Evidence Verification Ledger (Cuttack–Athagarh Cyber Grid)</p>
     <div class="grid">
       <div class="cell"><div class="lbl">Case Reference ID</div><div class="val mono" style="color:#00D2FF;">SALTICOR-GH-{case_id:04d}</div></div>
-      <div class="cell"><div class="lbl">Logged Timestamp (UTC)</div><div class="val mono">{created_esc}</div></div>
+      <div class="cell"><div class="lbl">Logged Timestamp (IST)</div><div class="val mono">{created_esc}</div></div>
       <div class="cell"><div class="lbl">Victim Name (Masked)</div><div class="val">{masked_victim}</div></div>
       <div class="cell"><div class="lbl">Contact / Bank</div><div class="val">{masked_phone} &bull; {bank_esc}</div></div>
       <div class="cell"><div class="lbl">Verified UTR / RRN(s)</div><div class="val mono" style="color:#00D2FF;">{utr_esc}</div></div>

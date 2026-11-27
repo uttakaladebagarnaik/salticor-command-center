@@ -15,6 +15,12 @@ from pathlib import Path
 from typing import Any, Generator
 from zoneinfo import ZoneInfo
 
+try:
+    IST_TZ = ZoneInfo("Asia/Kolkata")
+except Exception:
+    IST_TZ = timezone(timedelta(hours=5, minutes=30), name="IST")
+from zoneinfo import ZoneInfo
+
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.getenv("SALTICOR_DB_PATH", str(BASE_DIR / "salticor.db")))
 ODISHA_GEO_PATH = BASE_DIR / "odisha_geo.json"
@@ -349,7 +355,7 @@ def init_db() -> None:
 
 def _seed_demo_triage_case(conn: sqlite3.Connection) -> None:
     """Seed 1 realistic Golden-Hour triage case so /api/generate-pdf/1 works immediately."""
-    created_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    created_at = datetime.now(IST_TZ).strftime("%Y-%m-%d %H:%M:%S IST")
     conn.execute(
         """
         INSERT INTO triage_cases
@@ -780,7 +786,7 @@ def insert_triage_case(
     incident_summary: str,
 ) -> dict[str, Any]:
     """Persist a Golden-Hour cyber fraud triage case and return its record."""
-    created_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    created_at = datetime.now(IST_TZ).strftime("%Y-%m-%d %H:%M:%S IST")
     with get_db() as conn:
         cur = conn.execute(
             """
