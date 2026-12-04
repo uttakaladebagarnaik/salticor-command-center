@@ -1,4 +1,4 @@
-"""Official Golden-Hour Cyber Fraud Triage & Bank Freeze Request Dossier generator using fpdf2."""
+"""Worldwide bilingual PDF generator for Golden-Hour Triage & Threat Radar reports using fpdf2."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from fpdf import FPDF
 from fpdf.enums import XPos, YPos
 
 from database import compute_case_verification_hash
+from locales import get_country_guidance, get_locale, normalize_language_code
 
 BASE_DIR = Path(__file__).resolve().parent
 FONTS_DIR = BASE_DIR / "fonts"
@@ -27,10 +28,30 @@ except Exception:
 
 _HAS_HARFBUZZ = importlib.util.find_spec("uharfbuzz") is not None
 
+_LANG_FONT_FILES: dict[str, tuple[str, str]] = {
+    "NotoSans": ("NotoSans-Regular.ttf", "NotoSans-Bold.ttf"),
+    "NotoOriya": ("NotoSansOriya-Regular.ttf", "NotoSansOriya-Bold.ttf"),
+    "NotoSansDevanagari": ("NotoSansDevanagari-Regular.ttf", "NotoSansDevanagari-Regular.ttf"),
+    "NotoSansTamil": ("NotoSansTamil-Regular.ttf", "NotoSansTamil-Regular.ttf"),
+    "NotoSansTelugu": ("NotoSansTelugu-Regular.ttf", "NotoSansTelugu-Regular.ttf"),
+    "NotoSansBengali": ("NotoSansBengali-Regular.ttf", "NotoSansBengali-Regular.ttf"),
+    "NotoSansGujarati": ("NotoSansGujarati-Regular.ttf", "NotoSansGujarati-Regular.ttf"),
+    "NotoSansKannada": ("NotoSansKannada-Regular.ttf", "NotoSansKannada-Regular.ttf"),
+    "NotoSansMalayalam": ("NotoSansMalayalam-Regular.ttf", "NotoSansMalayalam-Regular.ttf"),
+    "NotoSansArabic": ("NotoSansArabic-Regular.ttf", "NotoSansArabic-Regular.ttf"),
+}
+
 
 def now_ist_timestamp() -> str:
     """Return current Indian Standard Time formatted as 'YYYY-MM-DD HH:MM:SS IST'."""
     return datetime.now(IST_TZ).strftime("%Y-%m-%d %H:%M:%S IST")
+
+
+def now_tz_timestamp(country: str | None = None) -> str:
+    """Return current timestamp formatted with explicit IST (India) or UTC timezone."""
+    if str(country or "").strip().lower() == "india":
+        return now_ist_timestamp()
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
 def to_ist_timestamp(raw_ts: Any) -> str:
@@ -69,6 +90,33 @@ def to_ist_timestamp(raw_ts: Any) -> str:
     return f"{cleaned} IST" if not cleaned.upper().endswith("IST") else cleaned
 
 
+def format_timestamp_with_tz(raw_ts: Any, country: str | None = None) -> str:
+    """Format timestamp cleanly with explicit IST or UTC timezone clarity."""
+    text = _unescape_text(raw_ts, "")
+    if not text:
+        return now_tz_timestamp(country)
+    if str(country or "").strip().lower() == "india" or text.upper().endswith(" IST"):
+        return to_ist_timestamp(text)
+    if text.upper().endswith(" UTC"):
+        return text
+    cleaned = re.sub(r"\s*UTC\s*$", "", text, flags=re.IGNORECASE).strip()
+    iso_candidate = cleaned[:-1] + "+00:00" if cleaned.endswith("Z") else cleaned
+    try:
+        dt = datetime.fromisoformat(iso_candidate)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    except ValueError:
+        pass
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            dt = datetime.strptime(cleaned, fmt).replace(tzinfo=timezone.utc)
+            return dt.strftime("%Y-%m-%d %H:%M:%S UTC")
+        except ValueError:
+            continue
+    return f"{cleaned} UTC"
+
+
 def _unescape_text(value: Any, default: str = "N/A") -> str:
     """Decode any HTML entities cleanly before PDF rendering."""
     if value is None:
@@ -76,16 +124,16 @@ def _unescape_text(value: Any, default: str = "N/A") -> str:
     text = str(value).strip()
     if not text:
         return default
-    # Unescape twice to guard against double-escaped API/DB text
     unescaped = html.unescape(html.unescape(text))
     return unescaped.strip() or default
 
 
 def _safe_text(value: Any, default: str = "N/A") -> str:
-    """Normalize unescaped text for FPDF core Latin-1 fonts (Helvetica/Courier)."""
+    """Normalize unescaped text for core Latin fonts (Helvetica/Courier)."""
     text = _unescape_text(value, default=default)
     replacements = {
         "\u20b9": "Rs. ",
+        "\u20ac": "EUR ",
         "\u2014": "-",
         "\u2013": "-",
         "\u2018": "'",
@@ -104,13 +152,13 @@ def _safe_text(value: Any, default: str = "N/A") -> str:
 
 
 def _safe_unicode(value: Any, default: str = "N/A") -> str:
-    """Normalize text for UTF-8 Unicode TrueType rendering (English + Odia)."""
+    """Normalize text cleanly for UTF-8 Noto TrueType rendering across scripts."""
     text = _unescape_text(value, default=default)
     return text.replace("\u20b9", "Rs. ").replace("\u00a0", " ")
 
 
 def _parse_identifier_list(raw_val: Any, fallback_label: str) -> list[str]:
-    """Split comma/newline/semicolon-separated UTRs or UPI handles without blank items."""
+    """Split comma/newline/semicolon-separated IDs without blank placeholder rows."""
     text = _unescape_text(raw_val, "")
     if not text:
         return [fallback_label]
@@ -134,7 +182,7 @@ def _extract_timestamps_and_clean_summary(
     raw_summary: Any,
     extra_timestamps: list[str] | None = None,
 ) -> tuple[str, list[str]]:
-    """Separate inline [Timestamps: ...] markers from narrative summary into a dedicated list."""
+    """Separate inline [Timestamps: ...] markers from summary prose into a dedicated list."""
     unescaped = _unescape_text(raw_summary, "No summary provided.")
     extracted: list[str] = []
     seen: set[str] = set()
@@ -164,39 +212,27 @@ def _extract_timestamps_and_clean_summary(
     clean_summary = re.sub(r"\s*\[Timestamps:\s*[^\]]*\]", "", unescaped, flags=re.IGNORECASE).strip()
     clean_summary = re.sub(r"\s{2,}", " ", clean_summary).strip()
     if not clean_summary:
-        clean_summary = "Golden-Hour cyber fraud evidence logged for immediate bank nodal freeze & NCRP escalation."
+        clean_summary = "Golden-Hour cyber fraud evidence logged for immediate bank freeze & cybercrime escalation."
 
     return clean_summary, extracted
 
 
-def _configure_unicode_fonts(pdf: FPDF) -> bool:
-    """Register Noto Sans Oriya (which covers both Odia and Latin/ASCII) for clean PDF text."""
-    oriya_reg = FONTS_DIR / "NotoSansOriya-Regular.ttf"
-    oriya_bold = FONTS_DIR / "NotoSansOriya-Bold.ttf"
-
-    sys_oriya_candidates = [
-        Path("/usr/share/fonts/truetype/noto/NotoSansOriya-Regular.ttf"),
-        Path("C:/Windows/Fonts/Nirmala.ttc"),
-    ]
-    if not oriya_reg.exists():
-        for cand in sys_oriya_candidates:
-            if cand.exists():
-                oriya_reg = cand
-                break
-
-    if not oriya_reg.exists():
-        return False
-
-    # NotoSansOriya natively includes full ASCII (A-Z, 0-9, @, punctuation) plus Odia script.
-    # Avoid set_fallback_fonts() here because mid-paragraph fallback switching in fpdf2 + uharfbuzz
-    # corrupts wrapped ASCII runs adjacent to Odia glyphs.
-    pdf.add_font("NotoOriya", "", str(oriya_reg))
-    pdf.add_font("NotoOriya", "B", str(oriya_bold if oriya_bold.exists() else oriya_reg))
-    return True
+def _configure_unicode_fonts(pdf: FPDF) -> set[str]:
+    """Register all available static Noto Sans fonts so any of the 14 locales renders cleanly."""
+    loaded: set[str] = set()
+    for fam, (reg_name, bold_name) in _LANG_FONT_FILES.items():
+        reg_path = FONTS_DIR / reg_name
+        bold_path = FONTS_DIR / bold_name
+        if not reg_path.exists():
+            continue
+        pdf.add_font(fam, "", str(reg_path))
+        pdf.add_font(fam, "B", str(bold_path if bold_path.exists() else reg_path))
+        loaded.add(fam)
+    return loaded
 
 
 def _set_shaping_safe(pdf: FPDF, enabled: bool) -> None:
-    """Toggle HarfBuzz Indic shaping when uharfbuzz is available."""
+    """Toggle HarfBuzz Indic/Arabic shaping when uharfbuzz is installed."""
     if _HAS_HARFBUZZ:
         try:
             pdf.set_text_shaping(use_shaping_engine=enabled)
@@ -204,23 +240,73 @@ def _set_shaping_safe(pdf: FPDF, enabled: bool) -> None:
             pass
 
 
-class SalticorDossierPDF(FPDF):
-    """Custom PDF template with branded header bar, IST timestamps, and SALTICOR footer."""
+def _select_locale_font(pdf: FPDF, loaded_fonts: set[str], lang: str, size: float, bold: bool = False) -> tuple[str, str]:
+    """Activate appropriate font & fallback for a target locale; returns (font_family, align)."""
+    loc = get_locale(lang)
+    requested = str(loc.get("font_family", "NotoSans"))
+    direction = str(loc.get("direction", "ltr")).lower()
+    align = "R" if direction == "rtl" else "L"
+    style = "B" if bold else ""
 
-    def __init__(self, case_id: int, generated_at_ist: str) -> None:
+    if requested in loaded_fonts:
+        # NotoSans & NotoOriya include ASCII natively; other regional scripts fall back to NotoSans for Latin/digits.
+        if requested in {"NotoSans", "NotoOriya"}:
+            pdf.set_fallback_fonts([])
+            _set_shaping_safe(pdf, requested == "NotoOriya")
+        else:
+            _set_shaping_safe(pdf, True)
+            pdf.set_fallback_fonts(["NotoSans"] if "NotoSans" in loaded_fonts else [])
+        pdf.set_font(requested, style, size)
+        return requested, align
+
+    if "NotoSans" in loaded_fonts:
+        _set_shaping_safe(pdf, False)
+        pdf.set_fallback_fonts([])
+        pdf.set_font("NotoSans", style, size)
+        return "NotoSans", "L"
+
+    _set_shaping_safe(pdf, False)
+    pdf.set_fallback_fonts([])
+    pdf.set_font("Helvetica", style, size)
+    return "Helvetica", "L"
+
+
+def _set_latin_font(pdf: FPDF, loaded_fonts: set[str], size: float, bold: bool = False) -> None:
+    """Use NotoSans (or Helvetica fallback) so European accents, currencies, and unescaped quotes render cleanly."""
+    _set_shaping_safe(pdf, False)
+    pdf.set_fallback_fonts([])
+    style = "B" if bold else ""
+    if "NotoSans" in loaded_fonts:
+        pdf.set_font("NotoSans", style, size)
+    else:
+        pdf.set_font("Helvetica", style, size)
+
+
+class SalticorDossierPDF(FPDF):
+    """Branded SALTICOR PDF layout supporting global jurisdictions and bilingual reports."""
+
+    def __init__(
+        self,
+        ref_label: str,
+        title_line: str,
+        generated_at: str,
+        helpline_tag: str,
+        loaded_fonts: set[str] | None = None,
+    ) -> None:
         super().__init__(orientation="P", unit="mm", format="A4")
-        self.case_id = case_id
-        self.generated_at_ist = _safe_text(generated_at_ist)
+        self.ref_label = _safe_text(ref_label)
+        self.title_line = _safe_text(title_line)
+        self.generated_at = _safe_text(generated_at)
+        self.helpline_tag = _safe_text(helpline_tag)
+        self._loaded_ref = loaded_fonts if loaded_fonts is not None else set()
         self.set_auto_page_break(auto=True, margin=22)
         self.alias_nb_pages()
 
     def header(self) -> None:
         _set_shaping_safe(self, False)
-        # Deep slate-navy banner
+        self.set_fallback_fonts([])
         self.set_fill_color(15, 23, 42)
         self.rect(0, 0, 210, 30, style="F")
-
-        # Amber / Gold emergency stripe
         self.set_fill_color(217, 119, 6)
         self.rect(0, 30, 210, 2.2, style="F")
 
@@ -230,29 +316,23 @@ class SalticorDossierPDF(FPDF):
         self.cell(
             0,
             4.5,
-            "SALTICOR CYBER DEFENSE COMMAND CENTER  |  GOLDEN-HOUR RAPID RESPONSE UNIT",
+            "SALTICOR CYBER DEFENSE COMMAND CENTER  |  GLOBAL RAPID RESPONSE UNIT",
             new_x=XPos.LMARGIN,
             new_y=YPos.NEXT,
         )
 
         self.set_x(12)
-        self.set_font("Helvetica", "B", 13.5)
+        self.set_font("Helvetica", "B", 13)
         self.set_text_color(255, 255, 255)
-        self.cell(
-            0,
-            7,
-            "GOLDEN-HOUR CYBER FRAUD TRIAGE & BANK FREEZE REQUEST DOSSIER",
-            new_x=XPos.LMARGIN,
-            new_y=YPos.NEXT,
-        )
+        self.cell(0, 7, self.title_line, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
         self.set_x(12)
-        self.set_font("Helvetica", "", 8.5)
+        self.set_font("Helvetica", "", 8.2)
         self.set_text_color(203, 213, 225)
         self.cell(
             0,
             5,
-            f"DOSSIER REF: SALTICOR-GH-{self.case_id:04d}   |   GENERATED: {self.generated_at_ist}   |   HELPLINE: 1930",
+            f"REF: {self.ref_label}   |   GENERATED: {self.generated_at}   |   {self.helpline_tag}",
             new_x=XPos.LMARGIN,
             new_y=YPos.NEXT,
         )
@@ -260,6 +340,7 @@ class SalticorDossierPDF(FPDF):
 
     def footer(self) -> None:
         _set_shaping_safe(self, False)
+        self.set_fallback_fonts([])
         self.set_y(-16)
         self.set_draw_color(203, 213, 225)
         self.line(12, self.get_y(), 198, self.get_y())
@@ -269,32 +350,26 @@ class SalticorDossierPDF(FPDF):
         self.cell(
             152,
             5,
-            f"Generated via SALTICOR Command Center ({self.generated_at_ist}) | Conceptualized by Uttakaladeba Garnaik",
+            f"SALTICOR Command Center ({self.generated_at}) | Global Open-Source Cyber Triage",
             new_x=XPos.RIGHT,
             new_y=YPos.TOP,
         )
         self.set_font("Helvetica", "B", 8)
-        self.cell(
-            0,
-            5,
-            f"Page {self.page_no()}/{{nb}}",
-            align="R",
-        )
+        self.cell(0, 5, f"Page {self.page_no()}/{{nb}}", align="R")
 
 
-def _section_heading(pdf: FPDF, title: str, use_unicode: bool = False) -> None:
+def _section_heading(pdf: FPDF, title: str, loaded_fonts: set[str], lang: str = "en") -> None:
     pdf.set_fill_color(241, 245, 249)
     pdf.set_draw_color(148, 163, 184)
     pdf.set_text_color(15, 23, 42)
-    if use_unicode:
-        _set_shaping_safe(pdf, True)
-        pdf.set_font("NotoOriya", "B", 10)
-        pdf.cell(0, 7.5, f"  {title}", border="L", fill=True, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    if lang != "en":
+        _, align = _select_locale_font(pdf, loaded_fonts, lang, 10, bold=True)
+        pdf.cell(0, 7.5, f"  {_safe_unicode(title)}", border="L", fill=True, align=align, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         _set_shaping_safe(pdf, False)
+        pdf.set_fallback_fonts([])
     else:
-        _set_shaping_safe(pdf, False)
-        pdf.set_font("Helvetica", "B", 10)
-        pdf.cell(0, 7.5, f"  {_safe_text(title)}", border="L", fill=True, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        _set_latin_font(pdf, loaded_fonts, 10, bold=True)
+        pdf.cell(0, 7.5, f"  {_safe_unicode(title)}", border="L", fill=True, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.ln(2.5)
 
 
@@ -303,36 +378,36 @@ def _render_forensic_identifiers_table(
     utr_items: list[str],
     upi_items: list[str],
     timestamps: list[str],
+    loaded_fonts: set[str],
 ) -> None:
-    """Render clean 2-column Section 2 table without blank suspect rows or misaligned columns."""
+    """Render clean 2-column forensic identifier table plus dedicated timestamp row."""
     pdf.set_draw_color(203, 213, 225)
-    pdf.set_font("Helvetica", "B", 9)
+    _set_latin_font(pdf, loaded_fonts, 8.8, bold=True)
     pdf.set_text_color(15, 23, 42)
     pdf.set_fill_color(248, 250, 252)
-    pdf.cell(93, 7, "  UTR / RRN / Transaction Reference(s)", border=1, fill=True)
-    pdf.cell(93, 7, "  Suspect / Beneficiary UPI ID(s)", border=1, fill=True, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.cell(93, 7, "  UTR / RRN / Wire / Transaction Reference(s)", border=1, fill=True)
+    pdf.cell(93, 7, "  Suspect Beneficiary UPI / Account / Wallet(s)", border=1, fill=True, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
     left_text = "\n".join(
-        f"{idx}. {_safe_text(val)}" if len(utr_items) > 1 else _safe_text(val)
+        f"{idx}. {_safe_unicode(val)}" if len(utr_items) > 1 else _safe_unicode(val)
         for idx, val in enumerate(utr_items, start=1)
     )
     right_text = "\n".join(
-        f"{idx}. {_safe_text(val)}" if len(upi_items) > 1 else _safe_text(val)
+        f"{idx}. {_safe_unicode(val)}" if len(upi_items) > 1 else _safe_unicode(val)
         for idx, val in enumerate(upi_items, start=1)
     )
 
     body_y = pdf.get_y()
     pdf.set_font("Courier", "B", 8.8)
 
-    # Measure height cleanly or draw both side-by-side columns before drawing borders
     pdf.set_xy(14, body_y + 2)
     pdf.set_text_color(30, 64, 175)
-    pdf.multi_cell(89, 5.0, left_text, border=0, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.multi_cell(89, 5.0, _safe_text(left_text), border=0, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     left_end_y = pdf.get_y()
 
     pdf.set_xy(107, body_y + 2)
     pdf.set_text_color(185, 28, 28)
-    pdf.multi_cell(89, 5.0, right_text, border=0, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.multi_cell(89, 5.0, _safe_text(right_text), border=0, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     right_end_y = pdf.get_y()
 
     box_h = max(left_end_y, right_end_y) - body_y + 2.0
@@ -343,17 +418,16 @@ def _render_forensic_identifiers_table(
     pdf.rect(105, body_y, 93, box_h)
     pdf.set_y(body_y + box_h)
 
-    # Dedicated row for separated Transaction Timestamp(s)
-    ts_display = ", ".join(_safe_text(t) for t in timestamps) if timestamps else "Pending Manual Verification (See Screenshot Evidence)"
+    ts_display = ", ".join(_safe_unicode(t) for t in timestamps) if timestamps else "Pending Manual Verification (See Evidence)"
     ts_y = pdf.get_y()
-    pdf.set_font("Helvetica", "B", 8.5)
+    _set_latin_font(pdf, loaded_fonts, 8.4, bold=True)
     pdf.set_text_color(71, 85, 105)
     pdf.set_fill_color(248, 250, 252)
     pdf.set_xy(12, ts_y)
     pdf.cell(48, 7, "  Transaction Timestamp(s)", border=0, fill=True)
 
     pdf.set_xy(60, ts_y + 1.1)
-    pdf.set_font("Helvetica", "", 8.5)
+    _set_latin_font(pdf, loaded_fonts, 8.4, bold=False)
     pdf.set_text_color(15, 23, 42)
     pdf.multi_cell(136, 4.8, ts_display, border=0, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     ts_end_y = pdf.get_y()
@@ -364,119 +438,158 @@ def _render_forensic_identifiers_table(
     pdf.set_y(ts_y + ts_h)
 
 
-def _render_odia_summary_section(
+def _render_native_bilingual_summary_section(
     pdf: FPDF,
     *,
-    has_unicode_fonts: bool,
+    loaded_fonts: set[str],
+    lang: str,
+    country: str,
+    currency: str,
     case_id: int,
     total_amount: float,
     bank_unicode: str,
     utr_items: list[str],
     upi_items: list[str],
-    created_at_ist: str,
+    created_at_str: str,
+    native_summary_text: str,
 ) -> None:
-    """Render Section 5 Odia Summary block near the bottom above/paired with QR verification."""
-    if not has_unicode_fonts:
-        return
+    """Render Section 5 Bilingual Summary & Step-by-Step Checklist in the user's selected Native Language."""
+    loc = get_locale(lang)
+    pdf_pack = loc.get("pdf", {})
+    guidance = get_country_guidance(country)
 
-    if pdf.get_y() > 215:
+    if pdf.get_y() > 205:
         pdf.add_page()
 
-    _section_heading(pdf, "5. ଓଡ଼ିଆ ସାରାଂଶ (ODIA SUMMARY & CITIZEN ACTION GUIDE)", use_unicode=True)
+    title = str(pdf_pack.get("native_section_title") or f"5. BILINGUAL ACTION SUMMARY ({loc.get('native_name', 'English')})")
+    _section_heading(pdf, title, loaded_fonts, lang=lang)
 
     utr_summary = _safe_unicode(", ".join(utr_items[:4]))
     upi_summary = _safe_unicode(", ".join(upi_items[:4]))
+    verdict_text = str(pdf_pack.get("verdict_text") or "URGENT FINANCIAL FREEZE & INVESTIGATION")
+    about_text = _safe_unicode(native_summary_text or pdf_pack.get("about_text") or "")
 
-    odia_text = (
-        f"ସାରାଂଶ (About Dossier): ଏହା ସାଇବର ଠକେଇର \"ସୁବର୍ଣ୍ଣ ଘଣ୍ଟା\" (Golden-Hour) ପ୍ରମାଣ ପତ୍ର ଏବଂ ବ୍ୟାଙ୍କ ଆକାଉଣ୍ଟ ଫ୍ରିଜ୍ / ଲିଏନ୍ (Bank Freeze / Lien) ଆବେଦନ ଅଟେ।\n"
-        f"ମୁଖ୍ୟ ତଥ୍ୟ (Key Details): Case ID: SALTICOR-GH-{case_id:04d}  |  କ୍ଷତି ରାଶି (Amount Lost): Rs. {total_amount:,.2f}  |  ସମୟ (Time): {created_at_ist}\n"
-        f"ବ୍ୟାଙ୍କ (Bank): {bank_unicode}  |  UTR: {utr_summary}  |  Scammer UPI: {upi_summary}\n"
-        f"ତୁରନ୍ତ ପଦକ୍ଷେପ (Immediate Action Steps):\n"
-        f"୧. ତୁରନ୍ତ ଜାତୀୟ ସାଇବର ହେଲ୍ପଲାଇନ୍ 1930 କୁ କଲ୍ କରନ୍ତୁ କିମ୍ବା cybercrime.gov.in ରେ ଅଭିଯୋଗ (NCRP Complaint) ପଞ୍ଜୀକରଣ କରନ୍ତୁ।\n"
-        f"୨. ଏହି ଡୋସିଅର୍ (Dossier) ଏବଂ Acknowledgement ନମ୍ବର ସହ ନିଜ ବ୍ୟାଙ୍କ ଶାଖା / Bank Nodal Officer ଙ୍କୁ ଠକଙ୍କ ଆକାଉଣ୍ଟରେ ତୁରନ୍ତ Freeze / Lien ଲଗାଇବାକୁ ଅନୁରୋଧ କରନ୍ତୁ।\n"
-        f"୩. କୌଣସି ଅଜଣା ଲିଙ୍କ୍, .apk ଫାଇଲ୍ କିମ୍ବା OTP / UPI PIN କାହାକୁ ସେୟାର କରନ୍ତୁ ନାହିଁ।"
-    )
+    checklist_raw = pdf_pack.get("checklist") or []
+    checklist_lines = []
+    for idx, item in enumerate(checklist_raw, start=1):
+        formatted = str(item).format(helpline=guidance["helpline"], portal=guidance["portal"])
+        checklist_lines.append(f"{idx}. {formatted}")
 
-    _set_shaping_safe(pdf, True)
+    statutory_note = pdf_pack.get("india_note") if country.lower() == "india" else pdf_pack.get("global_note")
+
+    body_lines = [
+        f"{pdf_pack.get('verdict_label', 'Status')}: {verdict_text}",
+        f"{pdf_pack.get('about_label', 'Summary')}: {about_text}",
+        f"{pdf_pack.get('details_label', 'Details')}: Case SALTICOR-GH-{case_id:04d} | {currency} {total_amount:,.2f} | {bank_unicode} | {country} | {created_at_str}",
+        f"{pdf_pack.get('identifiers_label', 'IDs')}: Ref={utr_summary} | Target={upi_summary}",
+        f"{pdf_pack.get('checklist_heading', 'Action Checklist')}:",
+        *checklist_lines,
+    ]
+    if statutory_note:
+        body_lines.append(str(statutory_note))
+
+    full_native_text = "\n".join(line for line in body_lines if line)
+    _, align = _select_locale_font(pdf, loaded_fonts, lang, 8.6, bold=False)
     pdf.set_fill_color(255, 251, 235)
     pdf.set_draw_color(217, 119, 6)
     pdf.set_text_color(30, 41, 59)
-    pdf.set_font("NotoOriya", "", 8.6)
     pdf.multi_cell(
         186,
         5.1,
-        odia_text,
+        full_native_text,
         border=1,
         fill=True,
+        align=align,
         padding=3,
         new_x=XPos.LMARGIN,
         new_y=YPos.NEXT,
     )
     _set_shaping_safe(pdf, False)
+    pdf.set_fallback_fonts([])
     pdf.ln(4)
 
 
-def generate_triage_pdf(case: dict[str, Any], verify_base_url: str = "") -> bytes:
-    """Build the official Golden-Hour Bank Freeze Dossier PDF with IST, Odia Summary, QR & SHA-256."""
+def generate_triage_pdf(
+    case: dict[str, Any],
+    verify_base_url: str = "",
+    lang: str | None = None,
+) -> bytes:
+    """Build bilingual (English + selected Native Language) Golden-Hour Freeze Request PDF."""
     case_id = int(case["id"])
-    generated_at_ist = now_ist_timestamp()
-    created_at_ist = to_ist_timestamp(case.get("created_at", ""))
+    country = _unescape_text(case.get("country"), "India")
+    currency = _unescape_text(case.get("currency"), "INR").upper()
+    target_lang = normalize_language_code(lang or case.get("language") or "en")
+    guidance = get_country_guidance(country)
 
-    victim_name = _safe_text(case.get("victim_name", "Unknown"))
-    victim_phone = _safe_text(case.get("victim_phone", "Unknown"))
-    bank_name = _safe_text(case.get("bank_name", "Unknown"))
-    bank_unicode = _safe_unicode(case.get("bank_name", "Unknown"))
+    generated_at_str = now_tz_timestamp(country)
+    created_at_str = format_timestamp_with_tz(case.get("created_at", ""), country=country)
+
+    victim_name = _safe_unicode(case.get("victim_name", "Unknown"))
+    victim_phone = _safe_unicode(case.get("victim_phone", "Unknown"))
+    bank_name = _safe_unicode(case.get("bank_name", "Unknown"))
 
     utr_items = _parse_identifier_list(case.get("extracted_utr"), "Pending Verification")
     upi_items = _parse_identifier_list(case.get("scammer_upi"), "Pending Verification")
 
     raw_extra_ts = case.get("transaction_timestamps")
-    extra_ts_list = raw_extra_ts if isinstance(raw_extra_ts, list) else None
+    if isinstance(raw_extra_ts, str) and raw_extra_ts.strip():
+        extra_ts_list = [p.strip() for p in re.split(r"[,;\n]+", raw_extra_ts) if p.strip()]
+    elif isinstance(raw_extra_ts, list):
+        extra_ts_list = raw_extra_ts
+    else:
+        extra_ts_list = None
+
     clean_summary_unicode, extracted_timestamps = _extract_timestamps_and_clean_summary(
         case.get("incident_summary", "No summary provided."),
         extra_timestamps=extra_ts_list,
     )
-    incident_summary = _safe_text(clean_summary_unicode)
+    stored_lang = normalize_language_code(case.get("language") or "en")
+    raw_native = _unescape_text(case.get("incident_summary_native"), "")
+    native_summary_text = raw_native if (raw_native and stored_lang == target_lang) else ""
     total_amount = float(case.get("total_amount") or 0.0)
 
-    pdf = SalticorDossierPDF(case_id=case_id, generated_at_ist=generated_at_ist)
-    has_unicode_fonts = _configure_unicode_fonts(pdf)
+    helpline_tag = f"HELPLINE: {guidance['helpline']}"
+    pdf = SalticorDossierPDF(
+        ref_label=f"SALTICOR-GH-{case_id:04d}",
+        title_line="GOLDEN-HOUR CYBER FRAUD TRIAGE & BANK FREEZE DOSSIER",
+        generated_at=generated_at_str,
+        helpline_tag=helpline_tag,
+    )
+    loaded_fonts = _configure_unicode_fonts(pdf)
     pdf.set_margins(12, 37, 12)
     pdf.add_page()
 
-    # 1. Section 1930 Urgent Statutory & Freeze Callout
+    # 1. Jurisdiction-Adapted Priority Escalation Banner
+    banner_title = f"PRIORITY ESCALATION ({country.upper()}): {guidance['authority']} | {guidance['portal']}"
+    banner_body = (
+        f"URGENT REQUEST TO BANK FRAUD OPERATIONS / CYBER CELL: This bilingual Golden-Hour dossier documents "
+        f"unauthorized financial transfers ({currency} {total_amount:,.2f}). Immediate debit freeze / lien marking "
+        f"on the listed beneficiary identifiers and downstream Layer-2/Layer-3 accounts is requested."
+    )
+    _set_latin_font(pdf, loaded_fonts, 8.8, bold=True)
+    title_lines = pdf.multi_cell(180, 4.4, banner_title, dry_run=True, output="LINES")
+    _set_latin_font(pdf, loaded_fonts, 8.2, bold=False)
+    body_lines = pdf.multi_cell(180, 4.2, banner_body, dry_run=True, output="LINES")
+    banner_h = max(23.0, 5.0 + len(title_lines) * 4.4 + len(body_lines) * 4.2 + 1.0)
+
     pdf.set_fill_color(254, 242, 242)
     pdf.set_draw_color(220, 38, 38)
     pdf.set_line_width(0.5)
     y_start = pdf.get_y()
-    pdf.rect(12, y_start, 186, 23, style="DF")
+    pdf.rect(12, y_start, 186, banner_h, style="DF")
     pdf.set_xy(15, y_start + 2.5)
-    pdf.set_font("Helvetica", "B", 9.5)
+    _set_latin_font(pdf, loaded_fonts, 8.8, bold=True)
     pdf.set_text_color(185, 28, 28)
-    pdf.cell(
-        0,
-        5,
-        "PRIORITY ESCALATION: NATIONAL CYBER HELPLINE 1930 & NCRP (cybercrime.gov.in)",
-        new_x=XPos.LMARGIN,
-        new_y=YPos.NEXT,
-    )
+    pdf.multi_cell(180, 4.4, banner_title, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.set_x(15)
-    pdf.set_font("Helvetica", "", 8.5)
+    _set_latin_font(pdf, loaded_fonts, 8.2, bold=False)
     pdf.set_text_color(69, 10, 10)
-    pdf.multi_cell(
-        180,
-        4.2,
-        "URGENT REQUEST TO BANK NODAL OFFICER / CYBER CELL: This Golden-Hour dossier documents unauthorized/fraudulent "
-        "UPI/bank transfers reported under the I4C Citizen Financial Cyber Fraud Reporting & Management System (Section 1930). "
-        "Immediate lien marking / debit freeze on the listed beneficiary UPI handles & downstream trail accounts is requested.",
-        new_x=XPos.LMARGIN,
-        new_y=YPos.NEXT,
-    )
+    pdf.multi_cell(180, 4.2, banner_body, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.set_line_width(0.2)
-    pdf.set_y(y_start + 27)
+    pdf.set_y(y_start + banner_h + 4.0)
 
-    # 2. Victim & Originating Account Profile
-    _section_heading(pdf, "1. VICTIM & ORIGINATING ACCOUNT DETAILS")
+    # 2. Victim, Bank & Jurisdiction Profile (Auto-Wrapping 2-Col Grid)
+    _section_heading(pdf, "1. VICTIM, ORIGINATING BANK & JURISDICTION DETAILS", loaded_fonts)
     col_w = 93
     row_h = 7
     pdf.set_draw_color(203, 213, 225)
@@ -489,13 +602,13 @@ def generate_triage_pdf(case: dict[str, Any], verify_base_url: str = "") -> byte
         w_lbl2 = 36.0
         w_val2 = col_w - w_lbl2
 
-        pdf.set_font("Helvetica", "", 8.8)
+        _set_latin_font(pdf, loaded_fonts, 8.6, bold=False)
         pdf.set_text_color(15, 23, 42)
         pdf.set_xy(x0 + w_lbl1 + 1.2, y0 + 1.3)
         pdf.multi_cell(w_val1 - 2.4, 4.2, val1 or "N/A", border=0, new_x=XPos.LEFT, new_y=YPos.NEXT)
         y_end1 = pdf.get_y()
 
-        pdf.set_font("Helvetica", "B" if highlight_val2 else "", 8.8)
+        _set_latin_font(pdf, loaded_fonts, 8.6, bold=highlight_val2)
         if highlight_val2:
             pdf.set_text_color(185, 28, 28)
         else:
@@ -506,7 +619,7 @@ def generate_triage_pdf(case: dict[str, Any], verify_base_url: str = "") -> byte
 
         actual_h = max(row_h, (y_end1 - y0) + 1.3, (y_end2 - y0) + 1.3)
 
-        pdf.set_font("Helvetica", "B", 8.5)
+        _set_latin_font(pdf, loaded_fonts, 8.3, bold=True)
         pdf.set_text_color(71, 85, 105)
         pdf.set_xy(x0, y0)
         pdf.cell(w_lbl1, row_h, f" {label1}", border=0)
@@ -522,22 +635,23 @@ def generate_triage_pdf(case: dict[str, Any], verify_base_url: str = "") -> byte
         pdf.set_xy(x0, y0 + actual_h)
 
     _kv_row("Victim Name", victim_name, "Contact Phone", victim_phone)
-    _kv_row("Victim Bank", bank_name, "Total Amount Lost", f"Rs. {total_amount:,.2f}", highlight_val2=True)
+    _kv_row("Origin Bank", bank_name, "Amount Disputed", f"{currency} {total_amount:,.2f}", highlight_val2=True)
+    _kv_row("Jurisdiction", country, "Logged Time", created_at_str)
     pdf.ln(5)
 
-    # 3. Extracted Payment Identifiers (UTRs, Scammer UPI IDs & Separated Timestamps)
-    _section_heading(pdf, "2. EXTRACTED FORENSIC IDENTIFIERS (UTR / RRN & SCAMMER UPI IDs)")
-    _render_forensic_identifiers_table(pdf, utr_items, upi_items, extracted_timestamps)
+    # 3. Extracted Payment Identifiers + Dedicated Timestamp Row
+    _section_heading(pdf, "2. EXTRACTED FORENSIC IDENTIFIERS & BENEFICIARY ACCOUNTS", loaded_fonts)
+    _render_forensic_identifiers_table(pdf, utr_items, upi_items, extracted_timestamps, loaded_fonts)
     pdf.ln(5)
 
-    # 4. Incident Timeline & Forensic Summary
-    _section_heading(pdf, "3. INCIDENT TIMELINE & FORENSIC TRIAGE SUMMARY")
-    pdf.set_font("Helvetica", "", 9)
+    # 4. English Incident Timeline & Forensic Summary
+    _section_heading(pdf, "3. INCIDENT TIMELINE & FORENSIC TRIAGE SUMMARY (ENGLISH)", loaded_fonts)
+    _set_latin_font(pdf, loaded_fonts, 8.8, bold=False)
     pdf.set_text_color(30, 41, 59)
     pdf.multi_cell(
         186,
-        5.2,
-        incident_summary,
+        5.0,
+        clean_summary_unicode,
         border=1,
         padding=3,
         new_x=XPos.LMARGIN,
@@ -545,62 +659,61 @@ def generate_triage_pdf(case: dict[str, Any], verify_base_url: str = "") -> byte
     )
     pdf.ln(3)
 
-    pdf.set_font("Helvetica", "B", 8.5)
+    _set_latin_font(pdf, loaded_fonts, 8.5, bold=True)
     pdf.set_text_color(15, 23, 42)
     pdf.cell(0, 5.5, "Chronological Golden-Hour Response Timeline:", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-    pdf.set_font("Helvetica", "", 8.5)
+    _set_latin_font(pdf, loaded_fonts, 8.3, bold=False)
     pdf.set_text_color(51, 65, 85)
-    upi_preview = ", ".join(_safe_text(u) for u in upi_items[:2])
-    utr_preview = ", ".join(_safe_text(u) for u in utr_items[:3])
+    upi_preview = ", ".join(_safe_unicode(u) for u in upi_items[:2])
+    utr_preview = ", ".join(_safe_unicode(u) for u in utr_items[:3])
     timeline_steps = [
-        f"T0 (Transaction Event): Fraudulent debit(s) totaling Rs. {total_amount:,.2f} routed via {bank_name} to {upi_preview}.",
-        f"T1 (SALTICOR Triage - {created_at_ist}): Payment evidence parsed; UTR(s) {utr_preview} logged under Case #{case_id}.",
-        "T2 (Immediate Statutory Action): Victim directed to dial 1930 / file NCRP acknowledgement at cybercrime.gov.in with this dossier.",
-        "T3 (Bank Nodal Escalation): Beneficiary PSP & bank requested to place immediate hold/lien on disputed funds across Layer-1/Layer-2.",
+        f"T0 (Transaction Event): Disputed outflow ({currency} {total_amount:,.2f}) routed via {bank_name} to {upi_preview}.",
+        f"T1 (SALTICOR Triage - {created_at_str}): Payment identifiers {utr_preview} parsed & logged under Case #{case_id}.",
+        f"T2 (Immediate Statutory Report): Report to {guidance['authority']} ({guidance['helpline']} / {guidance['portal']}) with this dossier.",
+        "T3 (Bank Nodal Escalation): Beneficiary PSP/bank requested to place immediate hold/lien on disputed funds across downstream layers.",
     ]
     for step in timeline_steps:
-        pdf.multi_cell(186, 4.8, f"  * {step}", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.multi_cell(186, 4.7, f"  * {step}", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.ln(4)
 
-    # 5. Official Action Checklist (Single Clean Vector Checkbox per Item)
-    _section_heading(pdf, "4. BANK NODAL & LAW ENFORCEMENT ACTION CHECKLIST")
-    pdf.set_font("Helvetica", "", 8.5)
-    checklist = [
-        "Log National Cyber Crime Helpline 1930 / cybercrime.gov.in Acknowledgement Number.",
-        "Freeze / Mark Lien on disputed UTR amount in Beneficiary Bank & PSP via CFCFRMS portal.",
-        "Trace Layer-2 / Layer-3 onward IMPS/NEFT/UPI mule transfers and freeze residual balance.",
-        "Preserve Beneficiary KYC, registered mobile number, device fingerprint, and IP logs for Cyber Police.",
-    ]
-    for raw_item in checklist:
+    # 5. English Action Checklist (Single Clean Vector Checkbox per Item)
+    _section_heading(pdf, "4. BANK NODAL & LAW ENFORCEMENT ACTION CHECKLIST (ENGLISH)", loaded_fonts)
+    _set_latin_font(pdf, loaded_fonts, 8.3, bold=False)
+    en_pdf_checklist = get_locale("en").get("pdf", {}).get("checklist", [])
+    for raw_item in en_pdf_checklist:
         if pdf.get_y() > 265:
             pdf.add_page()
-        cleaned_item = re.sub(r"^(?:\[[ xX]?\]|\u2610)\s*", "", raw_item).strip()
+        cleaned_item = str(raw_item).format(helpline=guidance["helpline"], portal=guidance["portal"]).strip()
         row_y = pdf.get_y()
         pdf.set_draw_color(51, 65, 85)
         pdf.rect(14.5, row_y + 1.0, 3.2, 3.2)
         pdf.set_xy(20.0, row_y)
         pdf.set_text_color(30, 41, 59)
-        pdf.multi_cell(178.0, 5.2, _safe_text(cleaned_item), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.multi_cell(178.0, 5.0, _safe_unicode(cleaned_item), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
     pdf.ln(4)
 
-    # 6. Odia Summary Section near bottom above/paired with SHA-256 QR verification
-    _render_odia_summary_section(
+    # 6. Native Language Bilingual Action Summary (14 supported locales)
+    _render_native_bilingual_summary_section(
         pdf,
-        has_unicode_fonts=has_unicode_fonts,
+        loaded_fonts=loaded_fonts,
+        lang=target_lang,
+        country=country,
+        currency=currency,
         case_id=case_id,
         total_amount=total_amount,
-        bank_unicode=bank_unicode,
+        bank_unicode=bank_name,
         utr_items=utr_items,
         upi_items=upi_items,
-        created_at_ist=created_at_ist,
+        created_at_str=created_at_str,
+        native_summary_text=native_summary_text,
     )
 
-    # 7. Tamper-Proof QR & SHA-256 Digital Evidence Integrity Block
+    # 7. Tamper-Proof QR & SHA-256 Verification Block
     if pdf.get_y() > 235:
         pdf.add_page()
 
-    _section_heading(pdf, "6. DIGITAL EVIDENCE INTEGRITY & TAMPER-PROOF QR VERIFICATION")
+    _section_heading(pdf, "6. DIGITAL EVIDENCE INTEGRITY & TAMPER-PROOF QR VERIFICATION", loaded_fonts)
     verification_hash = compute_case_verification_hash(case)
     base_clean = verify_base_url.rstrip("/") if verify_base_url else ""
     verify_url = f"{base_clean}/verify/{case_id}" if base_clean else f"/verify/{case_id}"
@@ -620,17 +733,17 @@ def generate_triage_pdf(case: dict[str, Any], verify_base_url: str = "") -> byte
     pdf.image(qr_buf, x=15, y=box_y + 2.5, w=24, h=24)
 
     pdf.set_xy(43, box_y + 3)
-    pdf.set_font("Helvetica", "B", 8.5)
+    _set_latin_font(pdf, loaded_fonts, 8.5, bold=True)
     pdf.set_text_color(15, 23, 42)
     pdf.cell(150, 4.5, "VERIFIED BY SALTICOR DIGITAL FORENSICS (TAMPER-PROOF SEAL)", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
     pdf.set_x(43)
-    pdf.set_font("Helvetica", "", 8)
+    _set_latin_font(pdf, loaded_fonts, 8.0, bold=False)
     pdf.set_text_color(71, 85, 105)
     pdf.cell(150, 4.2, f"Verify Authenticity URL: {_safe_text(verify_url)}", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
     pdf.set_x(43)
-    pdf.set_font("Helvetica", "B", 7.8)
+    _set_latin_font(pdf, loaded_fonts, 7.8, bold=True)
     pdf.set_text_color(30, 64, 175)
     pdf.cell(150, 4.2, "Case Evidence SHA-256 Digest:", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
@@ -638,5 +751,116 @@ def generate_triage_pdf(case: dict[str, Any], verify_base_url: str = "") -> byte
     pdf.set_font("Courier", "B", 7.6)
     pdf.set_text_color(15, 23, 42)
     pdf.multi_cell(150, 4.0, verification_hash, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    return bytes(pdf.output())
+
+
+def generate_scan_pdf(
+    report: dict[str, Any],
+    scan_analysis: dict[str, Any],
+    lang: str | None = None,
+) -> bytes:
+    """Generate a bilingual Threat Radar Scan Report PDF (English + selected Native Language)."""
+    report_id = int(report.get("id") or 0)
+    country = _unescape_text(report.get("country"), "Global")
+    region = _unescape_text(report.get("region") or report.get("district"), "")
+    city = _unescape_text(report.get("city") or report.get("block") or report.get("ward_area"), "Global")
+    target_lang = normalize_language_code(lang or report.get("language") or scan_analysis.get("selected_language") or "en")
+    guidance = get_country_guidance(country)
+
+    loc_en = get_locale("en")
+    loc_native = get_locale(target_lang)
+    risk_level = _unescape_text(report.get("risk_level"), "SUSPICIOUS")
+    risk_score = int(report.get("risk_score") or 0)
+    scam_type = _safe_unicode(report.get("scam_type"), "Threat Scan")
+    created_str = format_timestamp_with_tz(report.get("timestamp"), country=country)
+    generated_str = now_tz_timestamp(country)
+
+    pdf = SalticorDossierPDF(
+        ref_label=f"SALTICOR-SCAN-{report_id:05d}",
+        title_line="BILINGUAL CYBER THREAT RADAR & FORENSIC SCAN REPORT",
+        generated_at=generated_str,
+        helpline_tag=f"REPORTING: {guidance['helpline']}",
+    )
+    loaded_fonts = _configure_unicode_fonts(pdf)
+    pdf.set_margins(12, 37, 12)
+    pdf.add_page()
+
+    # 1. Verdict & Jurisdiction Summary
+    _section_heading(pdf, "1. RISK VERDICT & LOCATION METADATA", loaded_fonts)
+    verdict_en = str(loc_en.get("verdicts", {}).get(risk_level, risk_level))
+    verdict_native = str(loc_native.get("verdicts", {}).get(risk_level, risk_level))
+    loc_str = ", ".join(p for p in (city, region, country) if p and p != "Global") or country
+
+    _set_latin_font(pdf, loaded_fonts, 9.0, bold=True)
+    pdf.set_text_color(185, 28, 28) if risk_level == "HIGH_RISK" else pdf.set_text_color(15, 23, 42)
+    pdf.cell(186, 6, f"Verdict (English): {verdict_en} ({risk_score}%) | Threat: {scam_type}", border=1, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    _set_latin_font(pdf, loaded_fonts, 8.5, bold=False)
+    pdf.set_text_color(30, 41, 59)
+    pdf.multi_cell(
+        186,
+        5.0,
+        f"Location: {loc_str}  |  Coordinates: {float(report.get('latitude') or 0.0):.5f}, {float(report.get('longitude') or 0.0):.5f}\n"
+        f"Scan Timestamp: {created_str}  |  Input Checked: {_safe_unicode(report.get('input_text'), 'N/A')[:350]}",
+        border=1,
+        padding=2.5,
+        new_x=XPos.LMARGIN,
+        new_y=YPos.NEXT,
+    )
+    pdf.ln(4)
+
+    # 2. English Warning & Checklist
+    _section_heading(pdf, "2. ENGLISH ADVISORY & ACTION CHECKLIST", loaded_fonts)
+    _set_latin_font(pdf, loaded_fonts, 8.8, bold=False)
+    pdf.set_text_color(15, 23, 42)
+    pdf.multi_cell(
+        186,
+        5.0,
+        _safe_unicode(scan_analysis.get("warning_english"), "No advisory text."),
+        border=1,
+        padding=3,
+        new_x=XPos.LMARGIN,
+        new_y=YPos.NEXT,
+    )
+    pdf.ln(2.5)
+    for item in scan_analysis.get("checklist_english", []):
+        row_y = pdf.get_y()
+        pdf.set_draw_color(51, 65, 85)
+        pdf.rect(14.5, row_y + 1.0, 3.2, 3.2)
+        pdf.set_xy(20.0, row_y)
+        _set_latin_font(pdf, loaded_fonts, 8.3, bold=False)
+        pdf.multi_cell(178.0, 5.0, _safe_unicode(item), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.ln(4)
+
+    # 3. Native Language Advisory & Checklist
+    lang_label = str(loc_native.get("native_name") or loc_native.get("name") or target_lang.upper())
+    _section_heading(pdf, f"3. NATIVE LANGUAGE ADVISORY ({lang_label})", loaded_fonts, lang=target_lang)
+    _, align = _select_locale_font(pdf, loaded_fonts, target_lang, 8.8, bold=False)
+    pdf.set_fill_color(240, 249, 255)
+    pdf.set_draw_color(2, 132, 199)
+    pdf.set_text_color(15, 23, 42)
+    native_block_lines = [
+        f"{loc_native.get('pdf', {}).get('verdict_label', 'Verdict')}: {verdict_native} ({risk_score}%)",
+        _safe_unicode(scan_analysis.get("warning_native") or scan_analysis.get("warning_english")),
+        "",
+        *[
+            f"{idx}. {_safe_unicode(step)}"
+            for idx, step in enumerate(scan_analysis.get("checklist_native", []), start=1)
+        ],
+    ]
+    pdf.multi_cell(
+        186,
+        5.2,
+        "\n".join(native_block_lines),
+        border=1,
+        fill=True,
+        align=align,
+        padding=3,
+        new_x=XPos.LMARGIN,
+        new_y=YPos.NEXT,
+    )
+    _set_shaping_safe(pdf, False)
+    pdf.set_fallback_fonts([])
 
     return bytes(pdf.output())

@@ -45,7 +45,7 @@ Following field-oriented development tailored to Odisha's district threat patter
 | :--- | :--- | :--- |
 | **Public Scam-Radar** | Pre-fraud threat screening for suspicious `.apk` files, phishing URLs, call recordings, and scam messages (`/api/scan`, `/api/scan-file`) | Static `.apk` manifest & permission inspection with zip-bomb/size guards, WHOIS & TLS/domain network telemetry, AI call/image coercion analysis, and instant risk verdicts (`SAFE`, `SUSPICIOUS`, `HIGH_RISK`) in English, Hindi, and Odia |
 | **Golden-Hour Triage** | Post-incident payment screenshot OCR/parsing and statutory freeze packet generation (`/api/triage`, `/api/generate-pdf/{case_id}`, `/verify/{case_id}`) | Extracts multi-transaction `UTR / RRN` references, suspect `UPI ID` handles, financial loss, and `IST` timestamps (`Asia/Kolkata`); compiles a tamper-evident **English + Odia** freeze dossier PDF embedded with `NotoSansOriya`, single-check bank/LE action items, SHA-256 digest, and authenticity QR code |
-| **Odisha Scam Heatmap** | District-to-block threat visualization and organized scam-ring correlation (`/api/heatmap`, `/api/odisha-geo`, `/api/network-graph`, `/api/sync-live-feeds`) | Interactive geospatial clustering across all **30 districts** and **314 blocks/ULBs** via real browser GPS / OpenStreetMap Nominatim + IP fallback, external phishing feed ingestion, and a `vis-network` link graph connecting shared scammer UPIs, IPs, and hotspot clusters |
+| **Odisha & Global Heatmap** | Worldwide threat visualization with quick filters for India/Odisha and any country/city (`/api/heatmap`, `/api/geo-presets`, `/api/odisha-geo`, `/api/network-graph`) | Interactive geospatial clustering across **Global Overview**, any country/city worldwide, or **India — Odisha's 30 districts / 314 blocks**, powered by real GPS/IP geolocation, phishing feed ingestion, and a `vis-network` scam-ring correlation graph |
 
 ---
 
@@ -56,26 +56,40 @@ Following field-oriented development tailored to Odisha's district threat patter
         |
         +--> HTTPS / REST (FastAPI + slowapi Rate Limits + html.escape XSS Guard)
                 |
-                +--> AI & Deterministic Engine (analyzer.py)
-                |      |-- Gemini 2.5 Flash (+ fallback candidates) Vision / Audio / Text
+                +--> AI & Deterministic Engine (analyzer.py + locales/)
+                |      |-- Gemini 2.5 Flash (+ fallback) Vision / Audio / Text in 14 Languages
                 |      |-- Offline Regex & APK ZIP Safety Analyzer (Zip-Bomb & Size Checks)
-                |      |-- WHOIS / DNS / TLS Socket Telemetry
+                |      |-- WHOIS / DNS / TLS Socket Telemetry + Country Helpline Context
                 |
-                +--> Persistence Layer (database.py -> SQLite salticor.db)
-                |      |-- Parameterized '?' Queries Only (0 Demo Auto-Seeding)
-                |      |-- Odisha 30x314 Geo Index (odisha_geo.json)
+                +--> Persistent Storage Layer (database.py -> SQLAlchemy)
+                |      |-- Cloud PostgreSQL via DATABASE_URL (Render Redeploy Persistent)
+                |      |-- Automatic Local SQLite Fallback (salticor.db) + ON CONFLICT DO NOTHING
                 |
-                +--> Forensic Output Layer (pdf_generator.py + verify route)
-                       |-- fpdf2 + uharfbuzz (Embedded NotoSansOriya Regular & Bold)
-                       |-- Asia/Kolkata (IST) Timestamps + SHA-256 Tamper-Proof QR
+                +--> Bilingual Forensic PDF Engine (pdf_generator.py + verify route)
+                       |-- fpdf2 + uharfbuzz (Bundled NotoSans Fonts for 14 Scripts)
+                       |-- Timezone-Explicit Timestamps (IST / UTC) + SHA-256 QR Seal
 ```
 
 | Layer | Technologies & Implementation |
 | :--- | :--- |
-| **Backend & Security** | Python 3.11+, **FastAPI**, **Uvicorn**, **Pydantic**, **slowapi** per-IP rate limiting, strict **`html.escape`** payload sanitization, parameterized **SQLite** queries (`salticor.db`), **`python-whois`** + socket TLS telemetry, **`tzdata`** (`Asia/Kolkata` IST) |
-| **Frontend Console** | Vanilla HTML5/JS single-page interface ([`static/index.html`](static/index.html)), **Tailwind CSS** (obsidian `#0B0E14` / electric cyan `#00D2FF` dark UI), **Leaflet** + `leaflet.markercluster` geospatial map, **`vis-network`** threat link graph, OpenStreetMap Nominatim + IP geolocation fallback |
-| **OCR, AI & PDF Engine** | Google GenAI SDK (`google-genai`, `gemini-2.5-flash` with model failover + deterministic regex fallback), **`fpdf2`** + **`uharfbuzz`** OpenType Odia shaping with local `NotoSansOriya` fonts ([`fonts/`](fonts/)), **`qrcode[pil]`** & SHA-256 verification (`/verify/{case_id}`) |
-| **Cloud Deployment** | **Render.com** Free Web Service tier configured via [`render.yaml`](render.yaml) (`uvicorn main:app --host 0.0.0.0 --port $PORT`, health probe at `/api/health`, auto-initialized SQLite schema) |
+| **Backend & Database** | Python 3.11+, **FastAPI**, **Uvicorn**, **SQLAlchemy + psycopg2-binary** (`DATABASE_URL` cloud **PostgreSQL** with `CREATE TABLE IF NOT EXISTS` & `ON CONFLICT DO NOTHING`, plus automatic **SQLite** local fallback), **slowapi** rate limiting, **`html.escape`** XSS guards, `python-whois`, `tzdata` |
+| **Frontend Console** | Vanilla HTML5/JS single-page interface ([`static/index.html`](static/index.html)), **Tailwind CSS** (obsidian `#0B0E14` / electric cyan `#00D2FF`), **Leaflet** Global Overview & MarkerCluster map, **`vis-network`** threat link graph, OpenStreetMap Nominatim + IP geolocation fallback |
+| **i18n, OCR & PDF Engine** | Modular [`locales/`](locales/) packs (`en`, `or`, `hi`, `ta`, `te`, `mr`, `bn`, `gu`, `kn`, `ml`, `es`, `fr`, `ar`, `de`), Google GenAI SDK (`google-genai`, `gemini-2.5-flash` + offline regex fallback), **`fpdf2`** + **`uharfbuzz`** + static `NotoSans` regional fonts ([`fonts/`](fonts/)), **`qrcode[pil]`** |
+| **Cloud Deployment** | **Render.com** Free Web Service tier configured via [`render.yaml`](render.yaml) (`uvicorn main:app --host 0.0.0.0 --port $PORT`, health probe at `/api/health`) paired with persistent PostgreSQL (`DATABASE_URL`) |
+
+---
+
+## Persistent Cloud Database (`DATABASE_URL`)
+
+Render's ephemeral container disk resets on every `git push` or service restart. To preserve scam reports, heatmap telemetry, and Golden-Hour triage cases across redeployments:
+
+1. Create a free PostgreSQL database in Render (or Neon / Supabase / Railway).
+2. Add the environment variable in Render Dashboard -> **Environment**:
+   ```env
+   DATABASE_URL=postgresql://user:password@host:5432/dbname
+   ```
+3. On boot, `init_db()` automatically normalizes `postgres://` URLs, runs `CREATE TABLE IF NOT EXISTS` for `scam_reports` and `triage_cases`, applies non-destructive column migrations, and seeds Case `#1` idempotently using `ON CONFLICT (id) DO NOTHING`.
+4. When `DATABASE_URL` is omitted locally, SALTICOR falls back seamlessly to local SQLite (`salticor.db`).
 
 ---
 
@@ -126,6 +140,8 @@ Following field-oriented development tailored to Odisha's district threat patter
    ```
 
    ```env
+   # Optional: Cloud PostgreSQL URL (omit locally to auto-use SQLite salticor.db)
+   DATABASE_URL=postgresql://user:password@host:5432/salticor
    GEMINI_API_KEY=your_api_key_here
    ADMIN_PIN=2026
    ```
@@ -148,8 +164,8 @@ Following field-oriented development tailored to Odisha's district threat patter
 Students, security researchers, civic hackers, and UI engineers are invited to strengthen SALTICOR. High-impact areas open for Pull Requests include:
 
 - **UI/UX Polish:** Responsive mobile ergonomics, accessibility contrast/keyboard navigation, live cluster filtering, and `vis-network` graph controls inside [`static/index.html`](static/index.html).
-- **OCR Accuracy:** Improved `UTR / RRN`, UPI handle, masked bank account, and transaction timestamp extraction across Indian banking & UPI apps (PhonePe, Google Pay, Paytm, BHIM, YONO) in [`analyzer.py`](analyzer.py).
-- **Odia Localization:** Natural Odia translations, cyber-hygiene advisories, spoken TTS phrasing, and crystal-clear Odia PDF action steps across [`analyzer.py`](analyzer.py), [`pdf_generator.py`](pdf_generator.py), and [`static/index.html`](static/index.html).
+- **OCR Accuracy:** Improved `UTR / RRN`, SWIFT/wire reference, handle, masked bank account, and transaction timestamp extraction across banking & payment apps in [`analyzer.py`](analyzer.py).
+- **Multilingual Localization (`locales/`):** Add new ISO language JSON packs inside [`locales/`](locales/README.md) (14 languages live: `en`, `or`, `hi`, `ta`, `te`, `mr`, `bn`, `gu`, `kn`, `ml`, `es`, `fr`, `ar`, `de`), expand regional phishing patterns, and refine PDF checklists in [`pdf_generator.py`](pdf_generator.py).
 - **Security Hardening:** Expanded APK permission/signature heuristics, strict input & header verification tests, rate-limit resilience, and static/unit test coverage across [`main.py`](main.py) and [`database.py`](database.py).
 
 ### 4-Step Contribution Workflow

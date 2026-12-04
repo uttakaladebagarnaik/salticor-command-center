@@ -12,6 +12,7 @@ import html
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 from typing import Any
 from urllib.parse import parse_qs
@@ -46,8 +47,11 @@ from analyzer import (  # noqa: E402
 from database import (  # noqa: E402
     build_network_graph,
     compute_case_verification_hash,
+    get_geo_presets,
     get_heatmap_data,
     get_odisha_geo,
+    get_scam_report,
+    get_storage_backend_info,
     get_triage_case,
     init_db,
     insert_live_threat_feeds,
@@ -58,7 +62,18 @@ from database import (  # noqa: E402
     purge_baseline_archive,
     purge_demo_records,
 )
-from pdf_generator import generate_triage_pdf, to_ist_timestamp  # noqa: E402
+from locales import (  # noqa: E402
+    get_country_guidance,
+    get_locale,
+    list_supported_languages,
+    normalize_language_code,
+)
+from pdf_generator import (  # noqa: E402
+    format_timestamp_with_tz,
+    generate_scan_pdf,
+    generate_triage_pdf,
+    to_ist_timestamp,
+)
 
 STATIC_DIR = BASE_DIR / "static"
 
@@ -144,8 +159,11 @@ class NetworkIntel(BaseModel):
 class ScanResponse(BaseModel):
     id: int
     ward_area: str
-    district: str = "Cuttack"
-    block: str = "Athagarh"
+    country: str = "Global"
+    region: str = ""
+    city: str = ""
+    district: str = ""
+    block: str = ""
     village_ward: str = ""
     latitude: float
     longitude: float
@@ -157,6 +175,16 @@ class ScanResponse(BaseModel):
     warning_english: str
     warning_hindi: str
     warning_odia: str
+    selected_language: str = "en"
+    selected_language_name: str = "English"
+    selected_language_native: str = "English"
+    selected_language_dir: str = "ltr"
+    verdict_native: str = ""
+    warning_native: str = ""
+    checklist_english: list[str] = Field(default_factory=list)
+    checklist_native: list[str] = Field(default_factory=list)
+    scan_pdf_url: str = ""
+    country_guidance: dict[str, str] = Field(default_factory=dict)
     analysis_source: str
     network_intel: NetworkIntel | None = None
 
@@ -184,20 +212,50 @@ class TriageResponse(BaseModel):
     victim_name: str
     victim_phone: str
     bank_name: str
+    country: str = "India"
+    language: str = "en"
+    currency: str = "INR"
     extracted_utr: list[str]
     scammer_upi: list[str]
     transaction_timestamps: list[str]
     total_amount: float
     incident_summary: str
+    incident_summary_native: str = ""
+    checklist_english: list[str] = Field(default_factory=list)
+    checklist_native: list[str] = Field(default_factory=list)
+    country_guidance: dict[str, str] = Field(default_factory=dict)
     created_at: str
     pdf_url: str
     analysis_source: str
 
 
 @app.get("/api/health")
-def health_check() -> dict[str, str]:
-    """Liveness probe for SALTICOR Command Center."""
-    return {"status": "online", "service": "SALTICOR Command Center"}
+def health_check() -> dict[str, Any]:
+    """Liveness probe reporting service, DB persistence backend, and i18n count."""
+    return {
+        "status": "online",
+        "service": "SALTICOR Command Center",
+        "storage": get_storage_backend_info(),
+        "languages_count": len(list_supported_languages()),
+    }
+
+
+@app.get("/api/locales")
+def locales_list_endpoint() -> dict[str, Any]:
+    """Return supported UI & report languages from modular locales/ directory."""
+    return {"languages": list_supported_languages()}
+
+
+@app.get("/api/locales/{lang}")
+def locale_detail_endpoint(lang: str) -> dict[str, Any]:
+    """Return full translation dictionary for a requested ISO language code."""
+    return get_locale(lang)
+
+
+@app.get("/api/geo-presets")
+def geo_presets_endpoint() -> dict[str, Any]:
+    """Serve worldwide country hubs & Odisha quick-filter geographic dataset."""
+    return get_geo_presets()
 
 
 @app.get("/api/odisha-geo")
@@ -354,11 +412,18 @@ async def scan_message(request: Request) -> dict[str, Any]:
     raw_cleaned = str(raw_text).strip()
     sanitized_text = _sanitize_text_input(raw_cleaned, MAX_SCAN_TEXT_LEN, "text", required=True)
 
-    raw_area_val = raw.get("detected_area") or raw.get("block") or raw.get("area") or raw.get("ward_area")
+    raw_area_val = raw.get("detected_area") or raw.get("city") or raw.get("block") or raw.get("area") or raw.get("ward_area")
     if raw_area_val is not None and str(raw_area_val).strip():
         effective_area = _sanitize_text_input(raw_area_val, MAX_AREA_LEN, "area", required=False)
     else:
-        effective_area = "Athagarh"
+        effective_area = "Global"
+
+    raw_country_val = raw.get("country")
+    safe_country = _sanitize_text_input(raw_country_val, MAX_AREA_LEN, "country", required=False) if raw_country_val is not None and str(raw_country_val).strip() else None
+    raw_region_val = raw.get("region") or raw.get("state")
+    safe_region = _sanitize_text_input(raw_region_val, MAX_AREA_LEN, "region", required=False) if raw_region_val is not None and str(raw_region_val).strip() else None
+    raw_city_val = raw.get("city")
+    safe_city = _sanitize_text_input(raw_city_val, MAX_AREA_LEN, "city", required=False) if raw_city_val is not None and str(raw_city_val).strip() else None
 
     raw_dist_val = raw.get("district")
     safe_district = _sanitize_text_input(raw_dist_val, MAX_AREA_LEN, "district", required=False) if raw_dist_val is not None and str(raw_dist_val).strip() else None
@@ -367,7 +432,11 @@ async def scan_message(request: Request) -> dict[str, Any]:
     raw_village_val = raw.get("village_ward") or raw.get("village") or raw.get("ward") or raw.get("gram_panchayat")
     safe_village = _sanitize_text_input(raw_village_val, 120, "village_ward", required=False) if raw_village_val is not None and str(raw_village_val).strip() else ""
 
-    area_context = ", ".join(p for p in (safe_village, safe_block or effective_area, safe_district) if p) or effective_area
+    target_lang = normalize_language_code(str(raw.get("language") or raw.get("lang") or "en"))
+    target_country = safe_country or ("India" if (safe_district or safe_block) and not safe_city else "Global")
+    guidance = get_country_guidance(target_country)
+
+    area_context = ", ".join(p for p in (safe_city or safe_village, safe_region or safe_block or effective_area, safe_district) if p) or effective_area
 
     raw_lat = raw.get("latitude") if raw.get("latitude") is not None else raw.get("lat")
     raw_lon = raw.get("longitude") if raw.get("longitude") is not None else (
@@ -378,12 +447,12 @@ async def scan_message(request: Request) -> dict[str, Any]:
     quick_siren = _parse_bool(raw.get("quick_siren"))
 
     if quick_siren:
-        analysis = await run_in_threadpool(quick_rule_scan, sanitized_text, area_context)
+        analysis = await run_in_threadpool(quick_rule_scan, sanitized_text, area_context, target_country, target_lang)
         network_intel = None
     else:
         def _run_parallel_scan() -> tuple[dict[str, Any], dict[str, Any] | None]:
             with ThreadPoolExecutor(max_workers=2) as pool:
-                ai_future = pool.submit(analyze_scam, sanitized_text, area_context)
+                ai_future = pool.submit(analyze_scam, sanitized_text, area_context, target_country, target_lang)
                 net_future = pool.submit(inspect_network_telemetry, raw_cleaned, 3.0)
                 return ai_future.result(), net_future.result()
 
@@ -403,11 +472,18 @@ async def scan_message(request: Request) -> dict[str, Any]:
         district=safe_district,
         block=safe_block,
         village_ward=safe_village,
+        country=safe_country,
+        region=safe_region,
+        city=safe_city,
+        language=target_lang,
     )
 
     return {
         "id": saved["id"],
         "ward_area": saved["ward_area"],
+        "country": saved["country"],
+        "region": saved["region"],
+        "city": saved["city"],
         "district": saved["district"],
         "block": saved["block"],
         "village_ward": saved["village_ward"],
@@ -421,6 +497,16 @@ async def scan_message(request: Request) -> dict[str, Any]:
         "warning_english": analysis["warning_english"],
         "warning_hindi": analysis["warning_hindi"],
         "warning_odia": analysis["warning_odia"],
+        "selected_language": analysis["selected_language"],
+        "selected_language_name": analysis["selected_language_name"],
+        "selected_language_native": analysis["selected_language_native"],
+        "selected_language_dir": analysis["selected_language_dir"],
+        "verdict_native": analysis["verdict_native"],
+        "warning_native": analysis["warning_native"],
+        "checklist_english": analysis["checklist_english"],
+        "checklist_native": analysis["checklist_native"],
+        "scan_pdf_url": f"/api/scan-pdf/{saved['id']}?lang={target_lang}",
+        "country_guidance": get_country_guidance(saved["country"]),
         "analysis_source": analysis["analysis_source"],
         "network_intel": network_intel,
     }
@@ -446,15 +532,19 @@ EXT_TO_MIME = {
 async def scan_uploaded_file(
     request: Request,
     file: UploadFile = File(..., description="Suspicious image, audio recording (.mp3/.wav/.m4a/.ogg), or Android .apk file"),
-    area: str = Form("Athagarh"),
+    area: str = Form("Global"),
     latitude: float | None = Form(default=None),
     longitude: float | None = Form(default=None),
     detected_area: str | None = Form(default=None),
     district: str | None = Form(default=None),
     block: str | None = Form(default=None),
     village_ward: str | None = Form(default=None),
+    country: str | None = Form(default=None),
+    region: str | None = Form(default=None),
+    city: str | None = Form(default=None),
+    language: str = Form("en"),
 ) -> dict[str, Any]:
-    """Perform zero-execution static APK inspection, Gemini Vision scan, or Digital Arrest audio analysis."""
+    """Perform zero-execution static APK inspection, Gemini Vision scan, or Audio analysis worldwide."""
     raw_name = Path(file.filename or "upload.bin").name
     ext = Path(raw_name).suffix.lower()
 
@@ -465,10 +555,15 @@ async def scan_uploaded_file(
         )
 
     orig_name = html.escape(raw_name[:120], quote=True)
-    effective_area = _sanitize_text_input(detected_area or block or area or "Athagarh", MAX_AREA_LEN, "area", required=False) or "Athagarh"
+    effective_area = _sanitize_text_input(detected_area or city or block or area or "Global", MAX_AREA_LEN, "area", required=False) or "Global"
+    safe_country = _sanitize_text_input(country, MAX_AREA_LEN, "country", required=False) if country and country.strip() else None
+    safe_region = _sanitize_text_input(region, MAX_AREA_LEN, "region", required=False) if region and region.strip() else None
+    safe_city = _sanitize_text_input(city, MAX_AREA_LEN, "city", required=False) if city and city.strip() else None
     safe_district = _sanitize_text_input(district, MAX_AREA_LEN, "district", required=False) if district and district.strip() else None
     safe_block = _sanitize_text_input(block, MAX_AREA_LEN, "block", required=False) if block and block.strip() else None
     safe_village = _sanitize_text_input(village_ward, 120, "village_ward", required=False) if village_ward and village_ward.strip() else ""
+    target_lang = normalize_language_code(language)
+    target_country = safe_country or ("India" if (safe_district or safe_block) and not safe_city else "Global")
     valid_lat = latitude if (latitude is not None and -90.0 <= latitude <= 90.0) else None
     valid_lon = longitude if (longitude is not None and -180.0 <= longitude <= 180.0) else None
 
@@ -497,7 +592,14 @@ async def scan_uploaded_file(
         if ext == ".apk":
             try:
                 await run_in_threadpool(validate_apk_archive_safety, tmp_path)
-                analysis = await run_in_threadpool(analyze_apk_file, tmp_path, orig_name, effective_area)
+                analysis = await run_in_threadpool(
+                    analyze_apk_file,
+                    tmp_path,
+                    orig_name,
+                    effective_area,
+                    target_country,
+                    target_lang,
+                )
             except ZipBombDetectedError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
             report_label = f"[APK SCAN] {orig_name} (SHA256: {analysis['forensics']['sha256'][:12]})"
@@ -509,6 +611,8 @@ async def scan_uploaded_file(
                 mime_type,
                 orig_name,
                 effective_area,
+                target_country,
+                target_lang,
             )
             report_label = f"[AUDIO SCAN] {orig_name} - {html.escape(str(analysis['scam_type']), quote=True)}"
         else:
@@ -519,6 +623,8 @@ async def scan_uploaded_file(
                 mime_type,
                 orig_name,
                 effective_area,
+                target_country,
+                target_lang,
             )
             report_label = f"[IMAGE SCAN] {orig_name} - {html.escape(str(analysis['scam_type']), quote=True)}"
 
@@ -534,11 +640,18 @@ async def scan_uploaded_file(
             district=safe_district,
             block=safe_block,
             village_ward=safe_village,
+            country=safe_country,
+            region=safe_region,
+            city=safe_city,
+            language=target_lang,
         )
 
         return {
             "id": saved["id"],
             "ward_area": saved["ward_area"],
+            "country": saved["country"],
+            "region": saved["region"],
+            "city": saved["city"],
             "district": saved["district"],
             "block": saved["block"],
             "village_ward": saved["village_ward"],
@@ -553,6 +666,16 @@ async def scan_uploaded_file(
             "warning_english": analysis["warning_english"],
             "warning_hindi": analysis["warning_hindi"],
             "warning_odia": analysis["warning_odia"],
+            "selected_language": analysis["selected_language"],
+            "selected_language_name": analysis["selected_language_name"],
+            "selected_language_native": analysis["selected_language_native"],
+            "selected_language_dir": analysis["selected_language_dir"],
+            "verdict_native": analysis["verdict_native"],
+            "warning_native": analysis["warning_native"],
+            "checklist_english": analysis["checklist_english"],
+            "checklist_native": analysis["checklist_native"],
+            "scan_pdf_url": f"/api/scan-pdf/{saved['id']}?lang={target_lang}",
+            "country_guidance": get_country_guidance(saved["country"]),
             "analysis_source": analysis["analysis_source"],
             "network_intel": None,
         }
@@ -571,10 +694,18 @@ async def golden_hour_triage(
     victim_phone: str | None = Form(default=None),
     phone: str | None = Form(default=None),
     bank_name: str = Form(..., min_length=1),
+    country: str = Form("India"),
+    language: str = Form("en"),
+    currency: str = Form("INR"),
 ) -> dict[str, Any]:
-    """Extract UTRs, scammer UPIs, timestamps, and loss amount from payment screenshots."""
+    """Extract UTRs/TXNs, scammer handles, timestamps & loss across global banks and 14 languages."""
     safe_victim_name = _sanitize_text_input(victim_name, MAX_NAME_LEN, "victim_name", required=True)
     safe_bank_name = _sanitize_text_input(bank_name, MAX_NAME_LEN, "bank_name", required=True)
+    safe_country = _sanitize_text_input(country, MAX_AREA_LEN, "country", required=False) or "Global"
+    target_lang = normalize_language_code(language)
+    target_currency = re.sub(r"[^A-Za-z]", "", (currency or "INR").strip().upper())[:8] or "INR"
+    guidance = get_country_guidance(safe_country)
+
     raw_phone = victim_phone or phone or ""
     if not str(raw_phone).strip():
         raise HTTPException(status_code=422, detail="victim_phone is required.")
@@ -638,15 +769,17 @@ async def golden_hour_triage(
         victim_name=safe_victim_name,
         victim_phone=resolved_phone,
         bank_name=safe_bank_name,
+        country=safe_country,
+        language=target_lang,
+        currency=target_currency,
     )
 
     utr_str = html.escape(", ".join(extracted["extracted_utr"]), quote=True)
     upi_str = html.escape(", ".join(extracted["scammer_upi"]), quote=True)
     timestamps = extracted["transaction_timestamps"]
-    summary_with_ts = extracted["incident_summary"]
-    if timestamps and "timestamp" not in summary_with_ts.lower():
-        summary_with_ts = f"{summary_with_ts} [Timestamps: {', '.join(timestamps)}]"
-    safe_summary = html.escape(summary_with_ts, quote=True)
+    ts_joined = ", ".join(timestamps)
+    safe_summary = html.escape(extracted["incident_summary"], quote=True)
+    safe_summary_native = html.escape(extracted.get("incident_summary_native") or "", quote=True)
 
     saved_case = await run_in_threadpool(
         insert_triage_case,
@@ -657,7 +790,23 @@ async def golden_hour_triage(
         total_amount=extracted["total_amount"],
         bank_name=safe_bank_name,
         incident_summary=safe_summary,
+        country=safe_country,
+        language=target_lang,
+        currency=target_currency,
+        transaction_timestamps=html.escape(ts_joined, quote=True),
+        incident_summary_native=safe_summary_native,
     )
+
+    loc_en = get_locale("en")
+    loc_native = get_locale(target_lang)
+    checklist_en = [
+        str(c).format(helpline=guidance["helpline"], portal=guidance["portal"])
+        for c in loc_en.get("pdf", {}).get("checklist", [])
+    ]
+    checklist_native = [
+        str(c).format(helpline=guidance["helpline"], portal=guidance["portal"])
+        for c in loc_native.get("pdf", {}).get("checklist", [])
+    ]
 
     case_id = saved_case["id"]
     return {
@@ -665,13 +814,20 @@ async def golden_hour_triage(
         "victim_name": saved_case["victim_name"],
         "victim_phone": saved_case["victim_phone"],
         "bank_name": saved_case["bank_name"],
+        "country": saved_case["country"],
+        "language": target_lang,
+        "currency": saved_case["currency"],
         "extracted_utr": extracted["extracted_utr"],
         "scammer_upi": extracted["scammer_upi"],
         "transaction_timestamps": timestamps,
         "total_amount": saved_case["total_amount"],
         "incident_summary": saved_case["incident_summary"],
+        "incident_summary_native": saved_case.get("incident_summary_native") or "",
+        "checklist_english": checklist_en,
+        "checklist_native": checklist_native,
+        "country_guidance": guidance,
         "created_at": saved_case["created_at"],
-        "pdf_url": f"/api/generate-pdf/{case_id}",
+        "pdf_url": f"/api/generate-pdf/{case_id}?lang={target_lang}",
         "analysis_source": extracted["analysis_source"],
     }
 
@@ -685,17 +841,49 @@ def _resolve_public_base_url(request: Request) -> str:
     return str(request.base_url).rstrip("/")
 
 
+@app.get("/api/scan-pdf/{report_id}")
+def generate_scan_pdf_endpoint(
+    report_id: int,
+    lang: str | None = Query(default=None),
+) -> Response:
+    """Stream a bilingual Threat Radar Scan Report PDF for any persisted scan."""
+    report = get_scam_report(report_id)
+    if report is None:
+        raise HTTPException(status_code=404, detail=f"Scan report #{report_id} not found.")
+    resolved_lang = normalize_language_code(lang or report.get("language") or "en")
+    rebuilt_analysis = quick_rule_scan(
+        html.unescape(str(report.get("input_text") or "")),
+        area=report.get("ward_area") or "Global",
+        country=report.get("country") or "Global",
+        language=resolved_lang,
+    )
+    rebuilt_analysis["risk_score"] = report["risk_score"]
+    rebuilt_analysis["risk_level"] = report["risk_level"]
+    rebuilt_analysis["scam_type"] = report["scam_type"]
+
+    pdf_bytes = generate_scan_pdf(report, rebuilt_analysis, lang=resolved_lang)
+    headers = {
+        "Content-Disposition": f'attachment; filename="SALTICOR_Scan_Report_{report_id}_{resolved_lang}.pdf"'
+    }
+    return Response(content=pdf_bytes, media_type="application/pdf", headers=headers)
+
+
 @app.get("/api/generate-pdf/{case_id}")
-def generate_pdf_endpoint(case_id: int, request: Request) -> Response:
-    """Generate and stream the Golden-Hour Cyber Fraud Triage & Bank Freeze Request Dossier PDF."""
+def generate_pdf_endpoint(
+    case_id: int,
+    request: Request,
+    lang: str | None = Query(default=None),
+) -> Response:
+    """Generate and stream the bilingual Golden-Hour Bank Freeze Request Dossier PDF."""
     case = get_triage_case(case_id)
     if case is None:
         raise HTTPException(status_code=404, detail=f"Triage case #{case_id} not found.")
 
     verify_base = _resolve_public_base_url(request)
-    pdf_bytes = generate_triage_pdf(case, verify_base_url=verify_base)
+    pdf_bytes = generate_triage_pdf(case, verify_base_url=verify_base, lang=lang)
+    target_lang = normalize_language_code(lang or case.get("language") or "en")
     headers = {
-        "Content-Disposition": f'attachment; filename="SALTICOR_Triage_Dossier_{case_id}.pdf"'
+        "Content-Disposition": f'attachment; filename="SALTICOR_Triage_Dossier_{case_id}_{target_lang}.pdf"'
     }
     return Response(content=pdf_bytes, media_type="application/pdf", headers=headers)
 
@@ -748,13 +936,18 @@ def verify_case_page(case_id: int) -> HTMLResponse:
         return HTMLResponse(content=not_found_html, status_code=404)
 
     sha256_hash = compute_case_verification_hash(case)
+    country_str = html.unescape(str(case.get("country") or "India"))
+    guidance = get_country_guidance(country_str)
+    currency_str = html.escape(str(case.get("currency") or guidance.get("currency") or "INR"))
     masked_victim = html.escape(_mask_name(html.unescape(str(case["victim_name"]))))
     masked_phone = html.escape(_mask_phone(html.unescape(str(case["victim_phone"]))))
     bank_esc = html.escape(html.unescape(str(case["bank_name"])))
     utr_esc = html.escape(html.unescape(str(case["extracted_utr"])))
     upi_esc = html.escape(html.unescape(str(case["scammer_upi"])))
-    created_esc = html.escape(to_ist_timestamp(case["created_at"]))
-    amt_str = f"Rs. {float(case['total_amount'] or 0.0):,.2f}"
+    created_esc = html.escape(format_timestamp_with_tz(case["created_at"], country=country_str))
+    amt_str = f"{currency_str} {float(case['total_amount'] or 0.0):,.2f}"
+    statutory_esc = html.escape(f"{guidance['authority']} ({guidance['helpline']})")
+    lang_param = normalize_language_code(case.get("language") or "en")
 
     verified_html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -788,20 +981,20 @@ def verify_case_page(case_id: int) -> HTMLResponse:
     <p class="sub">Cryptographic Authenticity &amp; Tamper-Proof Evidence Verification Ledger (Cuttack–Athagarh Cyber Grid)</p>
     <div class="grid">
       <div class="cell"><div class="lbl">Case Reference ID</div><div class="val mono" style="color:#00D2FF;">SALTICOR-GH-{case_id:04d}</div></div>
-      <div class="cell"><div class="lbl">Logged Timestamp (IST)</div><div class="val mono">{created_esc}</div></div>
+      <div class="cell"><div class="lbl">Logged Timestamp</div><div class="val mono">{created_esc}</div></div>
       <div class="cell"><div class="lbl">Victim Name (Masked)</div><div class="val">{masked_victim}</div></div>
       <div class="cell"><div class="lbl">Contact / Bank</div><div class="val">{masked_phone} &bull; {bank_esc}</div></div>
-      <div class="cell"><div class="lbl">Verified UTR / RRN(s)</div><div class="val mono" style="color:#00D2FF;">{utr_esc}</div></div>
-      <div class="cell"><div class="lbl">Suspect Beneficiary UPI(s)</div><div class="val mono" style="color:#FF2A55;">{upi_esc}</div></div>
+      <div class="cell"><div class="lbl">Verified Reference(s)</div><div class="val mono" style="color:#00D2FF;">{utr_esc}</div></div>
+      <div class="cell"><div class="lbl">Suspect Beneficiary Handle(s)</div><div class="val mono" style="color:#FF2A55;">{upi_esc}</div></div>
       <div class="cell"><div class="lbl">Disputed Fraud Amount</div><div class="val mono" style="color:#FFB020;">{amt_str}</div></div>
-      <div class="cell"><div class="lbl">Statutory Reference</div><div class="val">Helpline 1930 / NCRP</div></div>
+      <div class="cell"><div class="lbl">Reporting Authority</div><div class="val">{statutory_esc}</div></div>
     </div>
     <div class="hashbox">
       <div class="lbl" style="color:#00D2FF;">SHA-256 Evidence Integrity Hash</div>
       <div class="val mono" style="font-size:12px;color:#00E676;">{sha256_hash}</div>
     </div>
     <div class="actions">
-      <a href="/api/generate-pdf/{case_id}" class="btn btn-red">Download Official Freeze Dossier (PDF)</a>
+      <a href="/api/generate-pdf/{case_id}?lang={lang_param}" class="btn btn-red">Download Official Freeze Dossier (PDF)</a>
       <a href="/" class="btn btn-cyan">Open SALTICOR Command Center</a>
     </div>
   </div>
@@ -830,9 +1023,10 @@ async def sync_live_feeds_endpoint() -> dict[str, Any]:
 def heatmap_endpoint(
     limit: int = Query(default=200, ge=1, le=500),
     source: str | None = Query(default=None, description="Optional filter: LIVE_FIELD, BASELINE_ARCHIVE, LIVE_THREAT_FEED, or ALL"),
-    district: str | None = Query(default=None, description="Optional filter: Odisha district name or ALL"),
+    district: str | None = Query(default=None, description="Optional filter: Region/District name or ALL"),
+    country: str | None = Query(default=None, description="Optional filter: Country name or ALL"),
 ) -> dict[str, Any]:
-    """Return recent Odisha scam reports and district/block/village aggregations."""
+    """Return recent worldwide/regional scam reports and country/region/city aggregations."""
     normalized_source = source.strip().upper() if source else None
     if normalized_source in {None, "", "ALL"}:
         normalized_source = None
@@ -842,7 +1036,13 @@ def heatmap_endpoint(
             detail="Invalid source filter. Use ALL, LIVE_FIELD, LIVE_THREAT_FEED, or BASELINE_ARCHIVE.",
         )
     safe_dist = _sanitize_text_input(district, MAX_AREA_LEN, "district", required=False) if district and district.strip() else None
-    return get_heatmap_data(limit=limit, source_filter=normalized_source, district_filter=safe_dist)
+    safe_country = _sanitize_text_input(country, MAX_AREA_LEN, "country", required=False) if country and country.strip() else None
+    return get_heatmap_data(
+        limit=limit,
+        source_filter=normalized_source,
+        district_filter=safe_dist,
+        country_filter=safe_country,
+    )
 
 
 @app.post("/api/load-demo-data")

@@ -24,6 +24,8 @@ from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
 
+from locales import get_country_guidance, get_locale, normalize_language_code
+
 ENV_PATH = Path(__file__).resolve().parent / ".env"
 load_dotenv(dotenv_path=ENV_PATH, override=True)
 
@@ -53,6 +55,7 @@ class ScanAnalysisSchema(BaseModel):
     warning_english: str
     warning_hindi: str
     warning_odia: str
+    warning_native: str = Field(default="")
 
 
 class TriageVisionSchema(BaseModel):
@@ -61,6 +64,7 @@ class TriageVisionSchema(BaseModel):
     transaction_timestamps: list[str] = Field(default_factory=list)
     total_amount: float = Field(default=0.0)
     incident_summary: str
+    incident_summary_native: str = Field(default="")
 
 
 class AudioScanSchema(BaseModel):
@@ -72,6 +76,7 @@ class AudioScanSchema(BaseModel):
     warning_english: str
     warning_hindi: str
     warning_odia: str
+    warning_native: str = Field(default="")
 
 
 def _get_gemini_client(timeout_ms: int = 12000) -> genai.Client | None:
@@ -394,6 +399,52 @@ def _rule_based_scan(text: str, area: str) -> dict[str, Any]:
             "analysis_source": "rule-based-fallback",
         }
 
+    # 9b. Worldwide Parcel Delivery, Tax Authority, Crypto Wallet & Payment App Phishing
+    if any(
+        k in lower
+        for k in [
+            "dhl",
+            "usps",
+            "fedex delivery",
+            "royal mail",
+            "customs fee",
+            "unpaid postage",
+            "irs",
+            "hmrc",
+            "tax refund",
+            "paypal",
+            "zelle",
+            "cashapp",
+            "venmo",
+            "sepa",
+            "iban",
+            "seed phrase",
+            "metamask",
+            "recovery phrase",
+            "binance verify",
+            "coinbase",
+            "microsoft support",
+        ]
+    ):
+        return {
+            "risk_score": 87,
+            "risk_level": "HIGH_RISK",
+            "scam_type": "Global Phishing / Account Takeover Lure",
+            "warning_english": (
+                f"HIGH RISK ({area} Alert): International parcel, tax, payment-app, or crypto-wallet phishing indicator detected. "
+                "Never pay unexpected customs fees, enter recovery seed phrases, or sign in via message links."
+            ),
+            "warning_hindi": (
+                "उच्च जोखिम: यह अंतर्राष्ट्रीय पार्सल, टैक्स, पेमेंट ऐप या क्रिप्टो वॉलेट फ़िशिंग धोखाधड़ी का संकेत है। "
+                "अनजान लिंक से लॉगिन न करें और न ही रिकवरी सीड वाक्यांश या शुल्क दें।"
+            ),
+            "warning_odia": (
+                "ଉଚ୍ଚ ବିପଦ: ଏହା ଏକ ଅନ୍ତର୍ଜାତୀୟ ପାର୍ସଲ୍, ଟ୍ୟାକ୍ସ, ପେମେଣ୍ଟ ଆପ୍ କିମ୍ବା କ୍ରିପ୍ଟୋ ୱାଲେଟ୍ ଫିସିଂ ଠକେଇ ସଙ୍କେତ ଅଟେ। "
+                "ଅଜଣା ଲିଙ୍କରେ ଲଗଇନ୍ କରନ୍ତୁ ନାହିଁ କିମ୍ବା ସିଡ୍ ଫ୍ରେଜ୍ / ଫି ଦିଅନ୍ତୁ ନାହିଁ।"
+            ),
+            "analysis_source": "rule-based-fallback",
+        }
+
     # 10. Default SAFE
     return {
         "risk_score": 8,
@@ -415,23 +466,105 @@ def _rule_based_scan(text: str, area: str) -> dict[str, Any]:
     }
 
 
-def analyze_scam(text: str, area: str = "Athagarh") -> dict[str, Any]:
-    """Analyze a URL, SMS, or APK name using Gemini 2.5 Flash with deterministic fallback."""
+def _enrich_bilingual_scan_result(
+    res: dict[str, Any],
+    *,
+    area: str,
+    country: str = "Global",
+    language: str = "en",
+    template_key: str | None = None,
+    filename: str = "",
+    perms: str = "",
+) -> dict[str, Any]:
+    """Attach bilingual (English + selected Native Language) warning, verdict, and checklist fields."""
+    lang = normalize_language_code(language)
+    loc_en = get_locale("en")
+    loc_native = get_locale(lang)
+    guidance = get_country_guidance(country)
+
+    ctx = {
+        "scam_type": str(res.get("scam_type") or "Cyber Threat"),
+        "area": f"{area} ({country})" if country and country != "Global" and country.lower() not in area.lower() else area,
+        "authority": guidance["authority"],
+        "helpline": guidance["helpline"],
+        "portal": guidance["portal"],
+        "filename": filename or "uploaded_file",
+        "perms": perms or "elevated access",
+    }
+
+    en_checklist = [
+        item.format(helpline=guidance["helpline"], portal=guidance["portal"])
+        for item in loc_en.get("scan_checklist", [])
+    ]
+    native_checklist = [
+        item.format(helpline=guidance["helpline"], portal=guidance["portal"])
+        for item in loc_native.get("scan_checklist", loc_en.get("scan_checklist", []))
+    ]
+
+    native_warning = str(res.get("warning_native") or "").strip()
+    if lang == "en":
+        native_warning = str(res.get("warning_english") or "")
+    elif lang == "or" and not native_warning:
+        native_warning = str(res.get("warning_odia") or "")
+    elif lang == "hi" and not native_warning:
+        native_warning = str(res.get("warning_hindi") or "")
+
+    if not native_warning:
+        templates = loc_native.get("scan_templates", {})
+        if not template_key:
+            level = str(res.get("risk_level") or "SUSPICIOUS")
+            template_key = "high_risk" if level == "HIGH_RISK" else ("safe" if level == "SAFE" else "suspicious")
+        tmpl = templates.get(template_key) or templates.get("high_risk") or ""
+        try:
+            native_warning = tmpl.format(**ctx)
+        except Exception:
+            native_warning = str(res.get("warning_english") or "")
+
+    verdicts_map = loc_native.get("verdicts", loc_en.get("verdicts", {}))
+    res["selected_language"] = lang
+    res["selected_language_name"] = str(loc_native.get("name", "English"))
+    res["selected_language_native"] = str(loc_native.get("native_name", "English"))
+    res["selected_language_dir"] = str(loc_native.get("direction", "ltr"))
+    res["verdict_native"] = str(verdicts_map.get(res.get("risk_level", "SUSPICIOUS"), res.get("risk_level", "SUSPICIOUS")))
+    res["warning_native"] = native_warning
+    res["checklist_english"] = en_checklist
+    res["checklist_native"] = native_checklist
+    return res
+
+
+def analyze_scam(
+    text: str,
+    area: str = "Global",
+    country: str = "Global",
+    language: str = "en",
+) -> dict[str, Any]:
+    """Analyze a URL, SMS, or APK name using Gemini Flash with worldwide bilingual fallback."""
+    lang = normalize_language_code(language)
+    loc_native = get_locale(lang)
+    guidance = get_country_guidance(country)
     client = _get_gemini_client()
     if client is None:
-        return _rule_based_scan(text, area)
+        res = _rule_based_scan(text, area)
+        if country and country.lower() != "india" and res["risk_level"] != "SAFE":
+            res["warning_english"] = res["warning_english"].replace(
+                "call 1930", f"contact {guidance['authority']} ({guidance['helpline']} / {guidance['portal']})"
+            )
+        return _enrich_bilingual_scan_result(res, area=area, country=country, language=lang)
 
+    target_lang_name = loc_native.get("name", "English")
     prompt = (
-        "You are SALTICOR Cyber Defense AI protecting citizens in Cuttack District, Odisha, India "
-        f"(specifically monitoring {area}). Analyze the following SMS, URL, or APK filename for cyber fraud.\n\n"
+        "You are SALTICOR Cyber Defense AI protecting citizens globally "
+        f"(current scan jurisdiction: {area}, Country: {country}; Local emergency reporting: {guidance['authority']} / {guidance['helpline']} / {guidance['portal']}). "
+        "Analyze the following SMS, message, URL, or APK filename for cyber fraud.\n\n"
         f"INPUT:\n{text}\n\n"
         "Return strict JSON matching the schema with:\n"
         "- risk_score: integer 0 to 100\n"
         "- risk_level: one of SAFE, SUSPICIOUS, HIGH_RISK\n"
-        "- scam_type: concise category (e.g., Fake RTO Challan APK, Digital Arrest, KYC Fraud, Job Scam, Electricity Bill Scam, Govt Scheme Phishing, or No Threat Detected)\n"
-        "- warning_english: clear, actionable warning in English (mention 1930 helpline if risky)\n"
+        "- scam_type: concise threat category (e.g., Fake Traffic/Delivery APK, Digital Arrest / Coercion, Bank KYC Phishing, Job Scam, Wire/Card Fraud, Crypto Phishing, or No Threat Detected)\n"
+        f"- warning_english: clear, actionable warning in English tailored to {country} reporting channels\n"
         "- warning_hindi: clear, natural warning in Hindi (Devanagari script)\n"
-        "- warning_odia: clear, natural warning in proper Odia script (ଓଡ଼ିଆ ଲିପି, NOT Romanized Odia)."
+        "- warning_odia: clear, natural warning in proper Odia script (ଓଡ଼ିଆ ଲିପି)\n"
+        f"- warning_native: clear, natural warning written strictly in {target_lang_name} ({loc_native.get('native_name', target_lang_name)}, language code '{lang}') using its proper native script."
     )
 
     pool = ThreadPoolExecutor(max_workers=1)
@@ -446,20 +579,23 @@ def analyze_scam(text: str, area: str = "Athagarh") -> dict[str, Any]:
         raw_text, used_model = future.result(timeout=7.5)
         parsed = ScanAnalysisSchema.model_validate_json(raw_text)
         score, level = _clamp_risk_level(parsed.risk_score, parsed.risk_level)
-        return {
+        res = {
             "risk_score": score,
             "risk_level": level,
             "scam_type": parsed.scam_type.strip() or "Unclassified Threat",
             "warning_english": parsed.warning_english.strip(),
             "warning_hindi": parsed.warning_hindi.strip(),
             "warning_odia": parsed.warning_odia.strip(),
+            "warning_native": parsed.warning_native.strip(),
             "analysis_source": used_model,
         }
+        return _enrich_bilingual_scan_result(res, area=area, country=country, language=lang)
     except Exception as exc:
         err_msg = f"{type(exc).__name__}: {exc or 'Gemini scan deadline exceeded (7.5s)'}"
         print(f"[SALTICOR-AI FALLBACK] analyze_scam falling back -> {err_msg}", flush=True)
         logger.error("analyze_scam falling back to rule-based-fallback: %s", err_msg)
-        return _rule_based_scan(text, area)
+        res = _rule_based_scan(text, area)
+        return _enrich_bilingual_scan_result(res, area=area, country=country, language=lang)
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
 
@@ -469,43 +605,56 @@ def _fallback_vision_triage(
     victim_name: str,
     victim_phone: str,
     bank_name: str,
+    country: str = "India",
+    language: str = "en",
+    currency: str = "INR",
 ) -> dict[str, Any]:
-    """Deterministic fallback extractor when Gemini Vision API key is absent or unavailable."""
+    """Deterministic worldwide fallback extractor when Gemini Vision API key is absent or unavailable."""
     utrs: list[str] = []
     upis: list[str] = []
     timestamps: list[str] = []
     amounts: list[float] = []
+    guidance = get_country_guidance(country)
 
     for img_bytes, _, filename in images:
-        # Scan filename and any readable ASCII metadata inside uploaded files
         searchable = filename + " " + img_bytes[:8192].decode("latin-1", errors="ignore")
         for match in re.findall(r"\b\d{12}\b", searchable):
             if match not in utrs:
                 utrs.append(match)
-        for match in re.findall(r"\b[a-zA-Z0-9.\-_]{2,40}@[a-zA-Z]{2,15}\b", searchable):
+        for match in re.findall(r"\b(?:TXN|REF|WIRE|ACH|SWIFT)[A-Z0-9\-]{5,20}\b", searchable):
+            if match not in utrs:
+                utrs.append(match)
+        for match in re.findall(r"\b[a-zA-Z0-9.\-_]{2,40}@[a-zA-Z0-9.\-]{2,20}\b", searchable):
             if match not in upis:
                 upis.append(match)
-        for match in re.findall(r"(?:Rs\.?|INR)\s*([0-9,]+(?:\.\d{1,2})?)", searchable, flags=re.I):
+        for match in re.findall(r"(?:Rs\.?|INR|USD|EUR|GBP|AED|SGD|\$|€|£)\s*([0-9,]+(?:\.\d{1,2})?)", searchable, flags=re.I):
             try:
                 amounts.append(float(match.replace(",", "")))
             except ValueError:
                 pass
 
     if not utrs:
-        utrs = ["432918472011 (Pending Manual Verification)"]
+        utrs = ["Pending Manual Verification"]
     if not upis:
-        upis = ["suspect-beneficiary@upi (Pending Manual Verification)"]
+        upis = ["Pending Manual Verification"]
     if not timestamps:
         timestamps = ["See attached payment screenshot(s)"]
 
     total_amt = round(sum(amounts), 2) if amounts else 0.0
     file_names = ", ".join(fn for _, _, fn in images)
     summary = (
-        f"Golden-Hour triage initiated for {victim_name} ({victim_phone}) regarding {bank_name} account. "
-        f"Processed {len(images)} screenshot file(s) ({file_names}) via local fallback parser "
-        f"(Gemini API key not configured). Extracted reference(s): {', '.join(utrs)}; "
-        f"Beneficiary UPI(s): {', '.join(upis)}. Immediate Section 1930 NCRP lien/freeze request recommended."
+        f"Golden-Hour triage initiated for {victim_name} ({victim_phone}) regarding {bank_name} ({country}). "
+        f"Processed {len(images)} evidence screenshot(s) ({file_names}) via local fallback parser. "
+        f"Extracted reference(s): {', '.join(utrs)}; Beneficiary handle(s): {', '.join(upis)}. "
+        f"Immediate bank fraud recall/freeze & escalation to {guidance['authority']} ({guidance['helpline']}) recommended."
     )
+
+    lang = normalize_language_code(language)
+    loc_pack = get_locale(lang)
+    pdf_pack = loc_pack.get("pdf", {})
+    native_summary = str(pdf_pack.get("about_text") or summary)
+    if lang == "en":
+        native_summary = summary
 
     return {
         "extracted_utr": utrs,
@@ -513,6 +662,7 @@ def _fallback_vision_triage(
         "transaction_timestamps": timestamps,
         "total_amount": total_amt,
         "incident_summary": summary,
+        "incident_summary_native": native_summary,
         "analysis_source": "rule-based-fallback",
     }
 
@@ -522,23 +672,32 @@ def triage_screenshots(
     victim_name: str,
     victim_phone: str,
     bank_name: str,
+    country: str = "India",
+    language: str = "en",
+    currency: str = "INR",
 ) -> dict[str, Any]:
-    """Use Gemini 2.5 Flash Vision to extract UTRs, scammer UPI IDs, timestamps, and total loss."""
+    """Use Gemini Vision to extract transaction IDs, beneficiary accounts, timestamps & bilingual summary."""
+    lang = normalize_language_code(language)
+    loc_native = get_locale(lang)
+    guidance = get_country_guidance(country)
     client = _get_gemini_client()
     if client is None:
-        return _fallback_vision_triage(images, victim_name, victim_phone, bank_name)
+        return _fallback_vision_triage(images, victim_name, victim_phone, bank_name, country=country, language=lang, currency=currency)
 
+    target_lang_name = loc_native.get("name", "English")
     prompt = (
-        "You are a Golden-Hour Cyber Fraud Forensic Triage Analyst for Indian banking and UPI cybercrime response (Section 1930 / NCRP).\n"
-        f"Victim Name: {victim_name}\nVictim Phone: {victim_phone}\nVictim Bank: {bank_name}\n\n"
-        f"Analyze the attached {len(images)} payment screenshot(s) (PhonePe, Google Pay, Paytm, BHIM, or bank statement).\n"
+        "You are a Golden-Hour Cyber Fraud Forensic Triage Analyst supporting global victims, banks, and cybercrime agencies "
+        f"(Jurisdiction: {country}; Reporting Authority: {guidance['authority']} / {guidance['helpline']} / {guidance['portal']}).\n"
+        f"Victim Name: {victim_name}\nVictim Contact: {victim_phone}\nVictim Bank / Institution: {bank_name}\nCurrency: {currency}\n\n"
+        f"Analyze the attached {len(images)} payment screenshot(s) (UPI/PhonePe/GPay/Paytm, SWIFT/SEPA wire, Zelle/CashApp, card alert, or bank receipt).\n"
         "Extract carefully:\n"
-        "1. extracted_utr: all 12-digit UTR / RRN / UPI Transaction IDs / Reference numbers visible.\n"
-        "2. scammer_upi: all beneficiary/recipient UPI IDs (e.g. name@ybl, mobile@okaxis, merchant@paytm) or recipient account/phone identifiers.\n"
-        "3. transaction_timestamps: exact date and time strings visible for each transaction.\n"
-        "4. total_amount: numeric sum of all fraudulent transaction amounts in INR (float, e.g. 24500.0).\n"
-        "5. incident_summary: clear, formal 2-4 sentence forensic timeline summary suitable for a bank nodal officer freeze request and police cyber cell dossier.\n"
-        "Return strict JSON matching the schema. Do not invent UTRs that are not visible."
+        "1. extracted_utr: all UTR, RRN, UPI Transaction IDs, SWIFT/Wire/ACH references, or transaction IDs visible.\n"
+        "2. scammer_upi: all beneficiary/recipient UPI IDs, IBANs, PayTags, wallet addresses, or recipient phone/account identifiers.\n"
+        "3. transaction_timestamps: exact date and time strings visible for each transaction (include timezone if shown).\n"
+        f"4. total_amount: numeric sum of all disputed amounts in {currency} (float, e.g. 24500.0).\n"
+        "5. incident_summary: clear, formal 2-4 sentence forensic timeline summary in English suitable for a bank fraud freeze request & cyber police dossier.\n"
+        f"6. incident_summary_native: accurate 2-3 sentence summary strictly in {target_lang_name} ({loc_native.get('native_name', target_lang_name)}) using its proper script.\n"
+        "Return strict JSON matching the schema. Do not invent references that are not visible."
     )
 
     contents: list[Any] = [prompt]
@@ -563,13 +722,14 @@ def triage_screenshots(
             "transaction_timestamps": parsed.transaction_timestamps or ["Not Clearly Visible"],
             "total_amount": round(float(parsed.total_amount), 2),
             "incident_summary": parsed.incident_summary.strip(),
+            "incident_summary_native": parsed.incident_summary_native.strip(),
             "analysis_source": used_model,
         }
     except Exception as exc:
         err_msg = f"{type(exc).__name__}: {exc or 'Gemini vision deadline exceeded (14s)'}"
         print(f"[SALTICOR-AI FALLBACK] triage_screenshots falling back -> {err_msg}", flush=True)
         logger.error("triage_screenshots falling back to rule-based-fallback: %s", err_msg)
-        return _fallback_vision_triage(images, victim_name, victim_phone, bank_name)
+        return _fallback_vision_triage(images, victim_name, victim_phone, bank_name, country=country, language=lang, currency=currency)
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
 
@@ -641,7 +801,13 @@ def _extract_apk_strings(raw_bytes: bytes) -> str:
     return latin + "\n" + utf16
 
 
-def analyze_apk_file(file_path: Path, filename: str, area: str = "Athagarh") -> dict[str, Any]:
+def analyze_apk_file(
+    file_path: Path,
+    filename: str,
+    area: str = "Global",
+    country: str = "Global",
+    language: str = "en",
+) -> dict[str, Any]:
     """Perform 100% safe, zero-execution static inspection of an Android .apk ZIP archive."""
     sha256_hash = compute_sha256(file_path)
     detected_perms: list[str] = []
@@ -836,7 +1002,7 @@ def analyze_apk_file(file_path: Path, filename: str, area: str = "Athagarh") -> 
             "ତଥାପି ଅଜଣା ଉତ୍ସରୁ ଆପ୍ ଇନଷ୍ଟଲ୍ କରିବା ପୂର୍ବରୁ ସତର୍କ ରୁହନ୍ତୁ।"
         )
 
-    return {
+    res_apk = {
         "risk_score": score,
         "risk_level": risk_level,
         "scam_type": scam_type,
@@ -852,23 +1018,41 @@ def analyze_apk_file(file_path: Path, filename: str, area: str = "Athagarh") -> 
         "warning_odia": warning_odia,
         "analysis_source": "static-apk-inspector",
     }
+    tmpl_key = "apk_high_risk" if risk_level == "HIGH_RISK" else ("safe" if risk_level == "SAFE" else "suspicious")
+    return _enrich_bilingual_scan_result(
+        res_apk,
+        area=area,
+        country=country,
+        language=language,
+        template_key=tmpl_key,
+        filename=filename,
+        perms=", ".join(detected_perms) if detected_perms else "suspicious capability",
+    )
 
 
-def _fallback_image_scan(image_bytes: bytes, filename: str, sha256_hash: str, area: str) -> dict[str, Any]:
+def _fallback_image_scan(
+    image_bytes: bytes,
+    filename: str,
+    sha256_hash: str,
+    area: str,
+    country: str = "Global",
+    language: str = "en",
+) -> dict[str, Any]:
     """Safe deterministic fallback when Gemini Vision is unavailable for image scam scanning."""
     ascii_snippet = image_bytes[:8192].decode("latin-1", errors="ignore")
     combined_text = f"{filename} {ascii_snippet}".strip()
     rule_res = _rule_based_scan(combined_text, area)
+    tmpl_key: str | None = None
 
     if rule_res["risk_level"] == "SAFE":
-        # Without AI Vision OCR, never blindly mark an unknown screenshot 100% safe if unreadable
+        tmpl_key = "image_fallback"
         rule_res = {
             "risk_score": 45,
             "risk_level": "SUSPICIOUS",
             "scam_type": "Unverified Screenshot (Offline Fallback)",
             "warning_english": (
                 f"SUSPICIOUS ({area} Offline Fallback): Gemini Vision API is currently unavailable to inspect pixels inside '{filename}'. "
-                "Do NOT scan unfamiliar QR codes or pay links shown in screenshots without official verification (Helpline 1930)."
+                "Do NOT scan unfamiliar QR codes or pay links shown in screenshots without official verification."
             ),
             "warning_hindi": (
                 f"संदिग्ध (ऑफ़लाइन फ़ॉलबैक): '{filename}' की इमेज जांच के लिए Gemini Vision उपलब्ध नहीं है। "
@@ -888,38 +1072,52 @@ def _fallback_image_scan(image_bytes: bytes, filename: str, sha256_hash: str, ar
         "detected_permissions": [],
         "leaked_urls": [],
     }
-    return rule_res
+    return _enrich_bilingual_scan_result(
+        rule_res,
+        area=area,
+        country=country,
+        language=language,
+        template_key=tmpl_key,
+        filename=filename,
+    )
 
 
 def analyze_scam_image(
     file_path: Path,
     mime_type: str,
     filename: str,
-    area: str = "Athagarh",
+    area: str = "Global",
+    country: str = "Global",
+    language: str = "en",
 ) -> dict[str, Any]:
-    """Inspect a suspicious screenshot image for cyber fraud using Gemini Vision with fallback."""
+    """Inspect a suspicious screenshot image for cyber fraud using Gemini Vision with bilingual fallback."""
     sha256_hash = compute_sha256(file_path)
     image_bytes = file_path.read_bytes()
+    lang = normalize_language_code(language)
+    loc_native = get_locale(lang)
+    guidance = get_country_guidance(country)
 
     client = _get_gemini_client()
     if client is None:
-        return _fallback_image_scan(image_bytes, filename, sha256_hash, area)
+        return _fallback_image_scan(image_bytes, filename, sha256_hash, area, country=country, language=lang)
 
+    target_lang_name = loc_native.get("name", "English")
     prompt = (
-        "You are SALTICOR Cyber Defense AI protecting citizens in Cuttack District, Odisha, India "
-        f"(specifically monitoring {area}). Inspect this uploaded screenshot/image carefully for cyber fraud indicators:\n"
-        "- Fake RTO e-Challan notices or APK download prompts\n"
-        "- Fake UPI payment confirmation / edited receipt screenshots\n"
-        "- Malicious QR codes asking to scan & enter UPI PIN to receive money\n"
-        "- Digital Arrest warrants (fake CBI/Police/Customs/RBI notices)\n"
-        "- Phishing SMS, fake bank KYC suspension, electricity bill disconnection, or fake Govt scheme banners\n\n"
+        "You are SALTICOR Cyber Defense AI protecting citizens globally "
+        f"(Jurisdiction: {area}, {country}; Reporting Authority: {guidance['authority']} / {guidance['helpline']}). "
+        "Inspect this uploaded screenshot/image carefully for cyber fraud indicators:\n"
+        "- Fake delivery, tax, traffic challan, or billing notices prompting APK/link action\n"
+        "- Fake UPI / wire / card payment receipts or tampered bank screenshots\n"
+        "- Malicious QR codes asking to scan & enter PIN/credentials\n"
+        "- Phishing SMS, fake bank KYC suspension, or impersonation extortion warrants\n\n"
         "Return strict JSON matching the schema with:\n"
         "- risk_score: integer 0 to 100\n"
         "- risk_level: one of SAFE, SUSPICIOUS, HIGH_RISK\n"
         "- scam_type: concise threat category\n"
-        "- warning_english: clear citizen warning in English (mention 1930 helpline if risky)\n"
+        "- warning_english: clear citizen warning in English mentioning local bank/cyber helpline if risky\n"
         "- warning_hindi: clear natural warning in Hindi (Devanagari script)\n"
-        "- warning_odia: clear natural warning in proper Odia script (ଓଡ଼ିଆ ଲିପି)."
+        "- warning_odia: clear natural warning in proper Odia script (ଓଡ଼ିଆ ଲିପି)\n"
+        f"- warning_native: clear natural warning strictly in {target_lang_name} ({loc_native.get('native_name', target_lang_name)}) script."
     )
 
     safe_mime = mime_type if mime_type and mime_type.startswith("image/") else "image/png"
@@ -937,7 +1135,7 @@ def analyze_scam_image(
         raw_text, used_model = future.result(timeout=14.0)
         parsed = ScanAnalysisSchema.model_validate_json(raw_text)
         score, level = _clamp_risk_level(parsed.risk_score, parsed.risk_level)
-        return {
+        res = {
             "risk_score": score,
             "risk_level": level,
             "scam_type": parsed.scam_type.strip() or "Visual Scam Indicator",
@@ -951,35 +1149,47 @@ def analyze_scam_image(
             "warning_english": parsed.warning_english.strip(),
             "warning_hindi": parsed.warning_hindi.strip(),
             "warning_odia": parsed.warning_odia.strip(),
+            "warning_native": parsed.warning_native.strip(),
             "analysis_source": used_model,
         }
+        return _enrich_bilingual_scan_result(res, area=area, country=country, language=lang, filename=filename)
     except Exception as exc:
         err_msg = f"{type(exc).__name__}: {exc or 'Gemini image deadline exceeded (14s)'}"
         print(f"[SALTICOR-AI FALLBACK] analyze_scam_image falling back -> {err_msg}", flush=True)
         logger.error("analyze_scam_image falling back to rule-based-fallback: %s", err_msg)
-        return _fallback_image_scan(image_bytes, filename, sha256_hash, area)
+        return _fallback_image_scan(image_bytes, filename, sha256_hash, area, country=country, language=lang)
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
 
 
-def _fallback_audio_scan(audio_bytes: bytes, filename: str, sha256_hash: str, area: str) -> dict[str, Any]:
+def _fallback_audio_scan(
+    audio_bytes: bytes,
+    filename: str,
+    sha256_hash: str,
+    area: str,
+    country: str = "Global",
+    language: str = "en",
+) -> dict[str, Any]:
     """Deterministic fallback when Gemini Audio API is unavailable."""
     meta_text = filename + " " + audio_bytes[:8192].decode("latin-1", errors="ignore")
     rule_res = _rule_based_scan(meta_text, area)
     red_flags: list[str] = []
+    tmpl_key: str | None = None
+    guidance = get_country_guidance(country)
 
     if rule_res["risk_level"] == "HIGH_RISK":
         red_flags = [f"Matched threat metadata in '{filename}': {rule_res['scam_type']}"]
         excerpt = f"Audio metadata/filename triggered {rule_res['scam_type']} rule detection."
     else:
+        tmpl_key = "audio_fallback"
         rule_res = {
             "risk_score": 56,
             "risk_level": "SUSPICIOUS",
             "scam_type": "Unverified Voice Call Recording",
             "warning_english": (
                 f"CAUTION ({area} Offline Audio Fallback): Live Gemini audio transcription is unavailable for '{filename}'. "
-                "Remember: Police, CBI, TRAI, Customs, and RBI NEVER arrest or interrogate citizens over phone/WhatsApp calls "
-                "or demand money for verification. Hang up immediately and dial 1930."
+                "Remember: Law enforcement, regulators, and banks NEVER arrest citizens over phone/video calls "
+                f"or demand instant verification transfers. Hang up immediately and report to {guidance['authority']} ({guidance['helpline']})."
             ),
             "warning_hindi": (
                 f"सावधानी: '{filename}' कॉल रिकॉर्डिंग का लाइव ऑडियो विश्लेषण उपलब्ध नहीं है। "
@@ -991,8 +1201,8 @@ def _fallback_audio_scan(audio_bytes: bytes, filename: str, sha256_hash: str, ar
             ),
             "analysis_source": "rule-based-fallback",
         }
-        red_flags = ["Offline audio verification: watch for fake CBI/Police/TRAI arrest threats or urgent UPI transfer demands."]
-        excerpt = "Live audio model unavailable; standard Digital Arrest & IVR safety advisory issued."
+        red_flags = ["Offline audio verification: watch for impersonation coercion, fake arrest threats, or urgent transfer demands."]
+        excerpt = "Live audio model unavailable; standard impersonation & vishing safety advisory issued."
 
     rule_res["forensics"] = {
         "file_type": "AUDIO",
@@ -1003,37 +1213,52 @@ def _fallback_audio_scan(audio_bytes: bytes, filename: str, sha256_hash: str, ar
         "red_flag_phrases": red_flags,
         "transcript_excerpt": excerpt,
     }
-    return rule_res
+    return _enrich_bilingual_scan_result(
+        rule_res,
+        area=area,
+        country=country,
+        language=language,
+        template_key=tmpl_key,
+        filename=filename,
+    )
 
 
 def analyze_scam_audio(
     file_path: Path,
     mime_type: str,
     filename: str,
-    area: str = "Athagarh",
+    area: str = "Global",
+    country: str = "Global",
+    language: str = "en",
 ) -> dict[str, Any]:
-    """Inspect a recorded phone call (.mp3/.wav/.m4a/.ogg) using Gemini Audio for Digital Arrest & vishing fraud."""
+    """Inspect a recorded phone call (.mp3/.wav/.m4a/.ogg) using Gemini Audio with bilingual support."""
     sha256_hash = compute_sha256(file_path)
     audio_bytes = file_path.read_bytes()
+    lang = normalize_language_code(language)
+    loc_native = get_locale(lang)
+    guidance = get_country_guidance(country)
 
     client = _get_gemini_client(timeout_ms=24000)
     if client is None:
-        return _fallback_audio_scan(audio_bytes, filename, sha256_hash, area)
+        return _fallback_audio_scan(audio_bytes, filename, sha256_hash, area, country=country, language=lang)
 
+    target_lang_name = loc_native.get("name", "English")
     prompt = (
-        "You are SALTICOR Cyber Defense AI protecting citizens in Cuttack District, Odisha, India "
-        f"(specifically monitoring {area}). Listen carefully to this uploaded phone call recording.\n"
-        "Detect if it is a fake CBI, Mumbai/Delhi Police, Narcotics/Customs, TRAI, RBI, or bank KYC/Digital Arrest coercion script, "
+        "You are SALTICOR Cyber Defense AI protecting citizens globally "
+        f"(Jurisdiction: {area}, {country}; Reporting Authority: {guidance['authority']} / {guidance['helpline']}). "
+        "Listen carefully to this uploaded phone call recording.\n"
+        "Detect if it is an impersonation coercion script (police, federal/tax agency, bank fraud officer, telecom regulator, Digital Arrest threat), "
         "vishing scam, or legitimate conversation.\n\n"
         "Return strict JSON matching the schema with:\n"
         "- risk_score: integer 0 to 100\n"
         "- risk_level: one of SAFE, SUSPICIOUS, HIGH_RISK\n"
-        "- scam_type: concise threat category (e.g., Digital Arrest Voice Coercion, TRAI IVR Impersonation Scam, Bank KYC Vishing Call, or Safe Legitimate Call)\n"
+        "- scam_type: concise threat category\n"
         "- transcript_excerpt: concise 1-3 sentence summary/transcription of what was spoken in the audio\n"
-        "- red_flag_phrases: list of verbatim or near-verbatim coercive/threatening red-flag sentences detected in the call (empty list if safe)\n"
-        "- warning_english: clear citizen advisory in English mentioning 1930 helpline if risky\n"
+        "- red_flag_phrases: list of verbatim or near-verbatim coercive/threatening sentences detected (empty list if safe)\n"
+        "- warning_english: clear citizen advisory in English citing local reporting channel if risky\n"
         "- warning_hindi: clear natural advisory in Hindi (Devanagari script)\n"
-        "- warning_odia: clear natural advisory in proper Odia script (ଓଡ଼ିଆ ଲିପି)."
+        "- warning_odia: clear natural advisory in proper Odia script (ଓଡ଼ିଆ ଲିପି)\n"
+        f"- warning_native: clear natural advisory strictly in {target_lang_name} ({loc_native.get('native_name', target_lang_name)}) script."
     )
 
     safe_mime = mime_type if mime_type and mime_type.startswith("audio/") else "audio/mpeg"
@@ -1051,7 +1276,7 @@ def analyze_scam_audio(
         raw_text, used_model = future.result(timeout=18.0)
         parsed = AudioScanSchema.model_validate_json(raw_text)
         score, level = _clamp_risk_level(parsed.risk_score, parsed.risk_level)
-        return {
+        res = {
             "risk_score": score,
             "risk_level": level,
             "scam_type": parsed.scam_type.strip() or "Voice Call Scam Analysis",
@@ -1067,13 +1292,15 @@ def analyze_scam_audio(
             "warning_english": parsed.warning_english.strip(),
             "warning_hindi": parsed.warning_hindi.strip(),
             "warning_odia": parsed.warning_odia.strip(),
+            "warning_native": parsed.warning_native.strip(),
             "analysis_source": used_model,
         }
+        return _enrich_bilingual_scan_result(res, area=area, country=country, language=lang, filename=filename)
     except Exception as exc:
         err_msg = f"{type(exc).__name__}: {exc or 'Gemini audio deadline exceeded (18s)'}"
         print(f"[SALTICOR-AI FALLBACK] analyze_scam_audio falling back -> {err_msg}", flush=True)
         logger.error("analyze_scam_audio falling back to rule-based-fallback: %s", err_msg)
-        return _fallback_audio_scan(audio_bytes, filename, sha256_hash, area)
+        return _fallback_audio_scan(audio_bytes, filename, sha256_hash, area, country=country, language=lang)
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
 
@@ -1295,11 +1522,16 @@ def inspect_network_telemetry(text: str, timeout_budget: float = 3.0) -> dict[st
     }
 
 
-def quick_rule_scan(text: str, area: str = "Athagarh") -> dict[str, Any]:
+def quick_rule_scan(
+    text: str,
+    area: str = "Global",
+    country: str = "Global",
+    language: str = "en",
+) -> dict[str, Any]:
     """Instant zero-latency rule-based classification for 1-Tap Quick Siren citizen reports."""
     res = _rule_based_scan(text, area)
     res["analysis_source"] = "1-tap-quick-siren"
-    return res
+    return _enrich_bilingual_scan_result(res, area=area, country=country, language=language)
 
 
 def fetch_live_threat_entries(timeout_s: float = 5.0, max_items: int = 10) -> tuple[list[dict[str, Any]], str]:
@@ -1360,7 +1592,18 @@ def fetch_live_threat_entries(timeout_s: float = 5.0, max_items: int = 10) -> tu
         return (3, url)
 
     prioritized = sorted(raw_urls, key=_priority)[:max_items]
-    areas = ("Athagarh", "Cuttack City", "Choudwar", "Banki", "Salipur", "Niali")
+    global_hubs = (
+        ("United States", "New York", "New York", 40.7128, -74.0060),
+        ("United Kingdom", "England", "London", 51.5072, -0.1276),
+        ("Germany", "Berlin", "Berlin", 52.5200, 13.4050),
+        ("India", "Maharashtra", "Mumbai", 19.0760, 72.8777),
+        ("Singapore", "Central", "Singapore", 1.3521, 103.8198),
+        ("France", "Ile-de-France", "Paris", 48.8566, 2.3522),
+        ("United Arab Emirates", "Dubai", "Dubai", 25.2048, 55.2708),
+        ("Spain", "Madrid", "Madrid", 40.4168, -3.7038),
+        ("Canada", "Ontario", "Toronto", 43.6532, -79.3832),
+        ("Japan", "Tokyo", "Tokyo", 35.6762, 139.6503),
+    )
 
     entries: list[dict[str, Any]] = []
     for idx, u in enumerate(prioritized):
@@ -1378,12 +1621,18 @@ def fetch_live_threat_entries(timeout_s: float = 5.0, max_items: int = 10) -> tu
             scam_type = "Live Global Phishing Feed"
             score = 90
 
+        cntry, reg, city, h_lat, h_lon = global_hubs[idx % len(global_hubs)]
         entries.append(
             {
                 "input_text": u,
                 "risk_score": score,
                 "scam_type": scam_type,
-                "ward_area": areas[idx % len(areas)],
+                "ward_area": city,
+                "country": cntry,
+                "region": reg,
+                "city": city,
+                "latitude": h_lat,
+                "longitude": h_lon,
             }
         )
 

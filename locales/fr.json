@@ -1,0 +1,59 @@
+{
+  "code": "fr",
+  "name": "French",
+  "native_name": "Français (French)",
+  "direction": "ltr",
+  "font_family": "NotoSans",
+  "ui": {
+    "subtitle": "Radar Mondial Anti-Fraude Cyber et Plateforme d'Urgence Golden-Hour",
+    "language_label": "Langue (Interface & Rapports Bilingues)",
+    "tab_radar": "RADAR ANTI-ARNAQUE",
+    "tab_radar_sub": "Bouclier Cyber Mondial",
+    "tab_triage": "TRIAGE GOLDEN-HOUR",
+    "tab_triage_sub": "Dossier de Gel Bancaire",
+    "tab_heatmap": "CARTE MONDIALE DES MENACES",
+    "tab_heatmap_sub": "Renseignement en Direct",
+    "location_heading": "Localisation Mondiale & Juridiction",
+    "scan_btn": "ANALYSER LA MENACE ET GÉNÉRER L'ALERTE BILINGUE",
+    "triage_btn": "EXTRAIRE LES IDs ET CRÉER LE DOSSIER BILINGUE",
+    "download_pdf_btn": "TÉLÉCHARGER LE DOSSIER PDF BILINGUE DE GEL",
+    "download_scan_pdf_btn": "Télécharger le PDF d'Analyse Bilingue"
+  },
+  "verdicts": {
+    "SAFE": "RISQUE FAIBLE / SÛR",
+    "SUSPICIOUS": "SUSPECT — PRUDENCE REQUISE",
+    "HIGH_RISK": "MENACE À HAUT RISQUE"
+  },
+  "scan_checklist": [
+    "Ne cliquez pas sur les liens raccourcis inconnus et n'installez jamais de fichier APK non vérifié.",
+    "Ne partagez jamais de code OTP, code PIN bancaire, 2FA ou accès à distance à votre écran.",
+    "Vérifiez directement via l'application ou le site officiel de votre banque ou organisme public.",
+    "En cas de fraude avérée, faites opposition immédiatement et signalez l'incident à ({helpline} / {portal})."
+  ],
+  "scan_templates": {
+    "high_risk": "RISQUE ÉLEVÉ ({scam_type}) - {area} : N'ouvrez aucun lien et n'effectuez aucun virement. Contactez immédiatement votre banque et {authority} ({helpline} / {portal}).",
+    "suspicious": "SUSPECT ({scam_type}) - {area} : Plusieurs signaux d'hameçonnage ou d'ingénierie sociale détectés. Vérifiez indépendamment avant d'agir.",
+    "safe": "SÛR à {area} : Aucun indicateur clair de malware ou d'hameçonnage détecté. Protégez toujours vos codes OTP et PIN.",
+    "apk_high_risk": "APK DANGEREUX ({filename}) : Permissions critiques détectées ({perms}). Supprimez le fichier sans accorder l'accès SMS ou Accessibilité.",
+    "image_fallback": "PRUDENCE ({filename}) : OCR visuel hors ligne indisponible. Ne scannez pas de QR code inconnu sans vérification officielle.",
+    "audio_fallback": "PRUDENCE ({filename}) : La police et les banques ne procèdent jamais à une arrestation par téléphone ni n'exigent de virement immédiat. Raccrochez et vérifiez via {helpline}."
+  },
+  "pdf": {
+    "native_section_title": "5. RÉSUMÉ EN FRANÇAIS (FRENCH BILINGUAL ACTION SUMMARY)",
+    "about_label": "À Propos de ce Dossier",
+    "about_text": "Documentation médico-légale SALTICOR Golden-Hour et demande urgente de gel ou rappel bancaire suite à une fraude financière.",
+    "verdict_label": "Statut Forensique",
+    "verdict_text": "GEL BANCAIRE URGENT ET ENQUÊTE CYBER REQUIS",
+    "details_label": "Détails Clés du Dossier",
+    "identifiers_label": "Identifiants Extraits",
+    "checklist_heading": "Plan d'Action Immédiate Étape par Étape",
+    "checklist": [
+      "Signalez immédiatement les faits auprès des autorités compétentes ({helpline} / {portal}) avec cet ID de Dossier pour obtenir un récépissé officiel.",
+      "Transmettez ce dossier PDF au service fraude de votre banque afin de demander le blocage/gel des références de transaction listées.",
+      "Demandez le traçage et la mise en réserve conservatoire des comptes bénéficiaires de niveau 2/3 avant retrait.",
+      "Conservez intacts les journaux d'appels, captures d'écran, fichiers APK et SMS originaux."
+    ],
+    "india_note": "Note Inde : Le signalement rapide sur 1930 / cybercrime.gov.in déclenche le gel automatique via CFCFRMS.",
+    "global_note": "Note Bancaire Internationale : Demandez immédiatement un rappel de fonds pour fraude auprès des banques émettrice et réceptrice."
+  }
+}

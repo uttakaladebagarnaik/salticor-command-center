@@ -1,0 +1,59 @@
+{
+  "code": "es",
+  "name": "Spanish",
+  "native_name": "Español (Spanish)",
+  "direction": "ltr",
+  "font_family": "NotoSans",
+  "ui": {
+    "subtitle": "Radar Mundial de Fraudes Cibernéticos y Triaje de Respuesta Inmediata",
+    "language_label": "Idioma (Interfaz y Reportes Bilingües)",
+    "tab_radar": "RADAR ANTI-ESTAFAS",
+    "tab_radar_sub": "Escudo Global de Amenazas",
+    "tab_triage": "TRIAJE HORA DORADA",
+    "tab_triage_sub": "Dossier de Bloqueo Bancario",
+    "tab_heatmap": "MAPA GLOBAL DE FRAUDES",
+    "tab_heatmap_sub": "Inteligencia de Amenazas",
+    "location_heading": "Ubicación Global y Jurisdicción",
+    "scan_btn": "ESCANEAR AMENAZA Y GENERAR ALERTA BILINGÜE",
+    "triage_btn": "EXTRAER IDs Y GENERAR DOSSIER BILINGÜE",
+    "download_pdf_btn": "DESCARGAR DOSSIER PDF BILINGÜE DE BLOQUEO",
+    "download_scan_pdf_btn": "Descargar PDF de Escaneo Bilingüe"
+  },
+  "verdicts": {
+    "SAFE": "BAJO RIESGO / SEGURO",
+    "SUSPICIOUS": "SOSPECHOSO — PRECAUCIÓN",
+    "HIGH_RISK": "ALTO RIESGO DETECTADO"
+  },
+  "scan_checklist": [
+    "No haga clic en enlaces acortados ni instale archivos APK o aplicaciones desconocidas.",
+    "Nunca comparta códigos OTP, PIN bancario, claves 2FA ni acceso remoto a su pantalla.",
+    "Verifique directamente en la aplicación o sitio web oficial de su banco o entidad pública.",
+    "Si perdió fondos o credenciales, congele su tarjeta/cuenta de inmediato y reporte a ({helpline} / {portal})."
+  ],
+  "scan_templates": {
+    "high_risk": "ALTO RIESGO ({scam_type}) en {area}: No abra enlaces ni envíe dinero. Contacte de inmediato al equipo antifraude de su banco y a {authority} ({helpline} / {portal}).",
+    "suspicious": "SOSPECHOSO ({scam_type}) en {area}: Se detectaron señales de phishing o ingeniería social. Verifique de forma independiente antes de actuar.",
+    "safe": "SEGURO en {area}: No se detectaron indicadores claros de malware o phishing. Mantenga siempre en secreto sus códigos OTP y PIN.",
+    "apk_high_risk": "APK PELIGROSO ({filename}): Permisos de alto riesgo detectados ({perms}). Elimínelo sin otorgar acceso de SMS o Accesibilidad.",
+    "image_fallback": "PRECAUCIÓN ({filename}): OCR de visión en vivo no disponible sin conexión. No escanee códigos QR desconocidos ni envíe pagos sin verificación.",
+    "audio_fallback": "PRECAUCIÓN ({filename}): Ni la policía ni los reguladores exigen transferencias urgentes ni realizan arrestos por llamada. Cuelgue y verifique vía {helpline}."
+  },
+  "pdf": {
+    "native_section_title": "5. RESUMEN EN ESPAÑOL (SPANISH BILINGUAL ACTION SUMMARY)",
+    "about_label": "Sobre Este Dossier",
+    "about_text": "Documentación forense de la Hora Dorada generada por SALTICOR para solicitud urgente de retención o bloqueo bancario por fraude financiero.",
+    "verdict_label": "Estado Forense",
+    "verdict_text": "BLOQUEO BANCARIO URGENTE E INVESTIGACIÓN CIBERNÉTICA",
+    "details_label": "Detalles Clave del Caso",
+    "identifiers_label": "Identificadores Extraídos",
+    "checklist_heading": "Lista de Acción Inmediata Paso a Paso",
+    "checklist": [
+      "Contacte inmediatamente a su línea nacional de delitos cibernéticos ({helpline} / {portal}) con este ID de Dossier y solicite un número de denuncia.",
+      "Presente este PDF ante la Unidad de Fraudes de su banco emisor para solicitar retención/bloqueo urgente sobre las referencias listadas.",
+      "Solicite rastreo y bloqueo preventivo sobre las cuentas receptoras posteriores (Capa-2/Capa-3) antes del retiro de fondos.",
+      "Conserve registros de llamadas, capturas de chat, archivos APK y encabezados SMS originales sin alterarlos."
+    ],
+    "india_note": "Nota India: Reportar dentro de la Hora Dorada en 1930 / cybercrime.gov.in activa la retención automática vía CFCFRMS.",
+    "global_note": "Nota Bancaria Global: Solicite de inmediato recuperación por fraude (recall/chargeback) ante los bancos emisor y receptor."
+  }
+}

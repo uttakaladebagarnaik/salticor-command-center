@@ -1,0 +1,59 @@
+{
+  "code": "en",
+  "name": "English",
+  "native_name": "English",
+  "direction": "ltr",
+  "font_family": "NotoSans",
+  "ui": {
+    "subtitle": "Worldwide Cyber Scam Radar, Golden-Hour Triage & Threat Intelligence Grid",
+    "language_label": "Language (UI & Bilingual Reports)",
+    "tab_radar": "PUBLIC SCAM-RADAR",
+    "tab_radar_sub": "Worldwide Threat Shield",
+    "tab_triage": "GOLDEN-HOUR TRIAGE",
+    "tab_triage_sub": "Global Bank Freeze Dossier",
+    "tab_heatmap": "GLOBAL SCAM HEATMAP",
+    "tab_heatmap_sub": "Worldwide Threat Intelligence",
+    "location_heading": "Global Location & Jurisdiction",
+    "scan_btn": "SCAN THREAT & GENERATE BILINGUAL ALERT",
+    "triage_btn": "EXTRACT IDs & GENERATE BILINGUAL DOSSIER",
+    "download_pdf_btn": "DOWNLOAD BILINGUAL BANK-FREEZE PDF DOSSIER",
+    "download_scan_pdf_btn": "Download Bilingual Scan PDF"
+  },
+  "verdicts": {
+    "SAFE": "LOW RISK / SAFE",
+    "SUSPICIOUS": "SUSPICIOUS - CAUTION ADVISED",
+    "HIGH_RISK": "HIGH RISK THREAT DETECTED"
+  },
+  "scan_checklist": [
+    "Do not click unverified shortened links or install APK/unknown app packages.",
+    "Never share OTPs, banking PINs, 2FA codes, or remote-screen access.",
+    "Verify directly via your bank or government agency's official website or app.",
+    "If funds or credentials were compromised, freeze your card/account immediately and contact your national cyber helpline ({helpline} / {portal})."
+  ],
+  "scan_templates": {
+    "high_risk": "HIGH RISK ({scam_type}) in {area}: Do not open links, install attachments, or transfer money. Report immediately to your bank fraud desk and {authority} ({helpline} / {portal}).",
+    "suspicious": "SUSPICIOUS ({scam_type}) in {area}: Multiple phishing or social-engineering signals detected. Independently verify before responding or paying.",
+    "safe": "SAFE in {area}: No clear malware APK or phishing indicators detected. Remain cautious and never disclose OTPs, passwords, or PINs.",
+    "apk_high_risk": "HIGH RISK APK ({filename}): Dangerous permissions detected ({perms}). Uninstall or delete immediately without granting Accessibility or SMS access.",
+    "image_fallback": "CAUTION ({filename}): Live vision OCR is unavailable offline. Do not scan unfamiliar payment QR codes or trust unverified payment screenshots.",
+    "audio_fallback": "CAUTION ({filename}): Law enforcement and regulators never conduct arrests or demand instant transfers on phone/video calls. Hang up and verify via {helpline}."
+  },
+  "pdf": {
+    "native_section_title": "5. BILINGUAL CITIZEN ACTION SUMMARY (ENGLISH)",
+    "about_label": "About This Dossier",
+    "about_text": "Official SALTICOR Golden-Hour fraud documentation and urgent bank freeze / lien escalation packet. Present this dossier and transaction references immediately to your bank fraud department and cybercrime authorities.",
+    "verdict_label": "Forensic Status",
+    "verdict_text": "URGENT GOLDEN-HOUR FINANCIAL FREEZE & INVESTIGATION",
+    "details_label": "Key Case Details",
+    "identifiers_label": "Extracted Identifiers",
+    "checklist_heading": "Step-by-Step Immediate Action Checklist",
+    "checklist": [
+      "Contact your national cyber reporting line ({helpline} / {portal}) immediately with this Dossier ID and obtain an acknowledgement number.",
+      "Submit this PDF dossier to your originating bank's 24x7 Fraud Operations / Nodal Officer to place a debit freeze/lien on the listed transaction reference(s).",
+      "Request trace and hold on downstream Layer-2/Layer-3 recipient accounts before funds are withdrawn.",
+      "Preserve call logs, chat screenshots, APK files, and SMS headers without altering device evidence."
+    ],
+    "india_note": "India Statutory Note: Report under I4C Section 1930 / NCRP (cybercrime.gov.in) within the Golden Hour for automated CFCFRMS lien action.",
+    "global_note": "Global Banking Note: Immediately request urgent fraud recall / chargeback / SWIFT or faster-payments freeze with both originating and beneficiary banks."
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "code": "de",
+  "name": "German",
+  "native_name": "Deutsch (German)",
+  "direction": "ltr",
+  "font_family": "NotoSans",
+  "ui": {
+    "subtitle": "Weltweites Cyber-Betrugsradar & Golden-Hour-Soforthilfe-Plattform",
+    "language_label": "Sprache (Oberfläche & Zweisprachige Berichte)",
+    "tab_radar": "BETRUGS-RADAR",
+    "tab_radar_sub": "Weltweiter Bedrohungsschutz",
+    "tab_triage": "GOLDEN-HOUR-TRIAGE",
+    "tab_triage_sub": "Bank-Sperrdossier",
+    "tab_heatmap": "WELTWEITE BETRUGSKARTE",
+    "tab_heatmap_sub": "Echtzeit-Bedrohungslage",
+    "location_heading": "Globaler Standort & Zuständigkeit",
+    "scan_btn": "BEDROHUNG PRÜFEN & ZWEISPRACHIGE WARNUNG ERSTELLEN",
+    "triage_btn": "IDs EXTRAHIEREN & ZWEISPRACHIGES DOSSIER ERSTELLEN",
+    "download_pdf_btn": "ZWEISPRACHIGES BANK-SPERR-DOSSIER (PDF) LADEN",
+    "download_scan_pdf_btn": "Zweisprachigen Scan-Bericht (PDF) laden"
+  },
+  "verdicts": {
+    "SAFE": "GERINGES RISIKO / SICHER",
+    "SUSPICIOUS": "VERDÄCHTIG — VORSICHT GEBOTEN",
+    "HIGH_RISK": "HOHES RISIKO ERKANNT"
+  },
+  "scan_checklist": [
+    "Klicken Sie niemals auf unbekannte Kurzlinks und installieren Sie keine ungeprüften APK-Dateien.",
+    "Geben Sie niemals TAN/OTP-Codes, PINs, 2FA-Token oder Fernzugriff auf Ihr Gerät weiter.",
+    "Prüfen Sie Meldungen direkt über die offizielle App oder Website Ihrer Bank oder Behörde.",
+    "Bei finanziellem Schaden sofort Karte/Konto sperren lassen und bei ({helpline} / {portal}) melden."
+  ],
+  "scan_templates": {
+    "high_risk": "HOHES RISIKO ({scam_type}) in {area}: Links nicht öffnen und keine Zahlungen veranlassen. Sofort Ihre Bank-Betrugsabteilung und {authority} ({helpline} / {portal}) kontaktieren.",
+    "suspicious": "VERDÄCHTIG ({scam_type}) in {area}: Phishing- oder Social-Engineering-Merkmale erkannt. Vor jeder Handlung unabhängig prüfen.",
+    "safe": "SICHER in {area}: Keine eindeutigen Malware- oder Phishing-Merkmale erkannt. Geben Sie dennoch niemals OTPs oder PINs preis.",
+    "apk_high_risk": "GEFÄHRLICHE APK ({filename}): Kritische Berechtigungen erkannt ({perms}). Sofort löschen und keine SMS-/Bedienungshilfe-Rechte erteilen.",
+    "image_fallback": "VORSICHT ({filename}): Offline-Bildanalyse eingeschränkt. Scannen Sie keine unbekannten Zahlungs-QR-Codes ohne Prüfung.",
+    "audio_fallback": "VORSICHT ({filename}): Polizei und Behörden verhaften niemanden per Telefon und fordern keine Sofortüberweisungen. Auflegen und über {helpline} prüfen."
+  },
+  "pdf": {
+    "native_section_title": "5. DEUTSCHE ZUSAMMENFASSUNG (GERMAN BILINGUAL ACTION SUMMARY)",
+    "about_label": "Über Dieses Dossier",
+    "about_text": "Offizielles SALTICOR Golden-Hour-Forensikdossier zur sofortigen Kontosperrung und Betrugsmeldung bei Banken und Strafverfolgungsbehörden.",
+    "verdict_label": "Forensischer Status",
+    "verdict_text": "SOFORTIGE KONTOSPERRUNG & CYBER-ERMITTLUNG ERFORDERLICH",
+    "details_label": "Wichtige Falldaten",
+    "identifiers_label": "Extrahierte Kennungen",
+    "checklist_heading": "Sofortmaßnahmen Schritt für Schritt",
+    "checklist": [
+      "Erstatten Sie mit dieser Dossier-ID umgehend Anzeige bei der zuständigen Cybercrime-Stelle ({helpline} / {portal}) und notieren Sie das Aktenzeichen.",
+      "Übermitteln Sie dieses PDF-Dossier an die Betrugsprävention Ihrer Bank, um gelistete Transaktionen sofort zu sperren bzw. zurückzurufen.",
+      "Beantragen Sie die Nachverfolgung und Sicherung nachgelagerter Empfängerkonten vor Mittelabfluss.",
+      "Sichern Sie Anruflisten, Chat-Screenshots, APK-Dateien und SMS-Metadaten unverändert als Beweismittel."
+    ],
+    "india_note": "Hinweis Indien: Meldungen über 1930 / cybercrime.gov.in lösen automatische CFCFRMS-Sperren aus.",
+    "global_note": "Internationaler Bankhinweis: Sofortigen Betrugsrückruf (Recall/Chargeback) bei Ausgangs- und Empfängerbank einleiten."
+  }
+}

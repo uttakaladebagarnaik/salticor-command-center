@@ -320,15 +320,41 @@
                   v1.0
                 </span>
               </div>
-              <p class="text-xs sm:text-[13px] text-slate-400">
-                AI-Driven Cyber Defense &amp; Rapid Response Grid <span class="text-slate-600">|</span> <span class="text-slate-300">Odisha State Command (30 Districts &bull; 314 Blocks)</span>
+              <p id="headerSubtitle" class="text-xs sm:text-[13px] text-slate-400">
+                Worldwide Cyber Scam Radar &amp; Golden-Hour Triage <span class="text-slate-600">|</span> <span class="text-slate-300">Global Grid + India / Odisha 1930 Presets</span>
               </p>
             </div>
           </div>
         </div>
 
-        <!-- Status Indicator & Quick Telemetry Bar -->
+        <!-- Status Indicator, Language Selector & Quick Telemetry Bar -->
         <div class="flex flex-wrap items-center gap-2.5 sm:gap-3">
+          <!-- Prominent 14-Language Selector -->
+          <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#131822] border border-cyancore/45">
+            <label for="globalLangSelect" class="text-[10px] font-mono font-bold uppercase tracking-wider text-cyancore whitespace-nowrap">LANG:</label>
+            <select
+              id="globalLangSelect"
+              onchange="changeGlobalLanguage(this.value)"
+              aria-label="Select Native Report Language"
+              class="bg-[#0B0E14] text-xs font-semibold text-white rounded-lg px-2 py-1 border border-slate-700 focus:border-cyancore focus:outline-none cursor-pointer"
+            >
+              <option value="en">English (en)</option>
+              <option value="or">ଓଡ଼ିଆ — Odia (or)</option>
+              <option value="hi">हिन्दी — Hindi (hi)</option>
+              <option value="ta">தமிழ் — Tamil (ta)</option>
+              <option value="te">తెలుగు — Telugu (te)</option>
+              <option value="mr">मराठी — Marathi (mr)</option>
+              <option value="bn">বাংলা — Bengali (bn)</option>
+              <option value="gu">ગુજરાતી — Gujarati (gu)</option>
+              <option value="kn">ಕನ್ನಡ — Kannada (kn)</option>
+              <option value="ml">മലയാളം — Malayalam (ml)</option>
+              <option value="es">Español — Spanish (es)</option>
+              <option value="fr">Français — French (fr)</option>
+              <option value="ar">العربية — Arabic (ar)</option>
+              <option value="de">Deutsch — German (de)</option>
+            </select>
+          </div>
+
           <!-- Live System Status -->
           <div class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-emeraldcore/10 border border-emeraldcore/30">
             <span class="relative flex h-2.5 w-2.5">
@@ -377,8 +403,8 @@
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 2a10 10 0 1010 10A10 10 0 0012 2zm0 0v10l6 4" />
           </svg>
           <span class="text-left">
-            <span class="block leading-tight">PUBLIC SCAM-RADAR</span>
-            <span class="block text-[10px] font-normal text-cyancore/90">Citizen Protection</span>
+            <span class="block leading-tight" id="tabTitle-radar">PUBLIC SCAM-RADAR</span>
+            <span class="block text-[10px] font-normal text-cyancore/90" id="tabSub-radar">Worldwide Threat Shield</span>
           </span>
         </button>
 
@@ -392,8 +418,8 @@
             <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
           </svg>
           <span class="text-left">
-            <span class="block leading-tight">GOLDEN-HOUR POLICE &amp; LEGAL TRIAGE</span>
-            <span class="block text-[10px] font-normal text-slate-400">Cyber Cell Helpdesk</span>
+            <span class="block leading-tight" id="tabTitle-triage">GOLDEN-HOUR TRIAGE</span>
+            <span class="block text-[10px] font-normal text-slate-400" id="tabSub-triage">Global Bank Freeze Dossier</span>
           </span>
         </button>
 
@@ -408,8 +434,8 @@
             <path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
           </svg>
           <span class="text-left">
-            <span class="block leading-tight">LIVE ODISHA SCAM HEATMAP</span>
-            <span class="block text-[10px] font-normal text-slate-400">State Command &amp; District View</span>
+            <span class="block leading-tight" id="tabTitle-heatmap">GLOBAL SCAM HEATMAP</span>
+            <span class="block text-[10px] font-normal text-slate-400" id="tabSub-heatmap">Worldwide Threat Intelligence</span>
           </span>
         </button>
       </nav>
@@ -465,54 +491,146 @@
 
           <form id="radarForm" class="space-y-4">
             <div class="space-y-3 p-3.5 rounded-xl bg-[#0B0E14]/70 border border-slate-800">
-              <div class="flex items-center justify-between">
-                <span class="text-[11px] font-mono uppercase tracking-wider text-cyancore font-bold">Odisha Cascading Location</span>
-                <span class="text-[10px] font-mono text-slate-400">30 Districts &bull; 314 Blocks</span>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span id="radarLocationTitle" class="text-[11px] font-mono uppercase tracking-wider text-cyancore font-bold">Global Location &amp; Jurisdiction</span>
+                <select
+                  id="radarLocationPreset"
+                  onchange="applyRadarLocationPreset(this.value, true)"
+                  class="rounded-lg bg-[#131822] border border-slate-700 px-2 py-1 text-[11px] font-mono text-slate-200 focus:border-cyancore focus:outline-none cursor-pointer"
+                >
+                  <option value="GLOBAL">Preset: Worldwide / Auto GPS</option>
+                  <option value="IN_ODISHA">Preset: India — Odisha (30 Districts)</option>
+                  <option value="India">Preset: India (National 1930)</option>
+                  <option value="United States">Preset: United States (IC3)</option>
+                  <option value="United Kingdom">Preset: United Kingdom (159)</option>
+                  <option value="Germany">Preset: Germany (DE)</option>
+                  <option value="France">Preset: France (FR)</option>
+                  <option value="Spain">Preset: Spain (INCIBE 017)</option>
+                  <option value="United Arab Emirates">Preset: UAE (eCrime)</option>
+                  <option value="Singapore">Preset: Singapore (1799)</option>
+                </select>
               </div>
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div class="min-w-0">
-                  <label for="radarDistrict" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-300 mb-1">
-                    District
+                  <label for="radarCountry" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-300 mb-1">
+                    Country
                   </label>
                   <select
-                    id="radarDistrict"
-                    onchange="handleDistrictSelectChange(true)"
+                    id="radarCountry"
+                    onchange="handleCountrySelectChange(true)"
                     class="w-full max-w-full rounded-xl bg-[#0B0E14] border border-slate-700/80 px-3 py-2 text-sm text-white focus:border-cyancore focus:outline-none focus:ring-1 focus:ring-cyancore"
                   >
-                    <option value="Cuttack">Cuttack</option>
+                    <option value="Global">Global / Worldwide</option>
+                    <option value="India">India</option>
+                    <option value="United States">United States</option>
+                    <option value="United Kingdom">United Kingdom</option>
+                    <option value="Germany">Germany</option>
+                    <option value="France">France</option>
+                    <option value="Spain">Spain</option>
+                    <option value="United Arab Emirates">United Arab Emirates</option>
+                    <option value="Singapore">Singapore</option>
+                    <option value="Canada">Canada</option>
+                    <option value="Australia">Australia</option>
+                    <option value="Japan">Japan</option>
+                    <option value="Brazil">Brazil</option>
+                    <option value="Other">Other Country...</option>
                   </select>
+                  <input
+                    id="radarCustomCountry"
+                    type="text"
+                    maxlength="80"
+                    placeholder="Enter any country name"
+                    class="hidden mt-1.5 w-full rounded-xl bg-[#0B0E14] border border-slate-700/80 px-3 py-1.5 text-xs text-white focus:border-cyancore focus:outline-none"
+                  />
                 </div>
 
                 <div class="min-w-0">
-                  <label for="radarBlock" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-300 mb-1">
-                    Block / Town
+                  <label for="radarRegion" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-300 mb-1">
+                    State / Province / Region
                   </label>
-                  <select
-                    id="radarBlock"
-                    onchange="userPickedLocation = true"
-                    class="w-full max-w-full rounded-xl bg-[#0B0E14] border border-slate-700/80 px-3 py-2 text-sm text-white focus:border-cyancore focus:outline-none focus:ring-1 focus:ring-cyancore"
-                  >
-                    <option value="Athagarh">Athagarh</option>
-                  </select>
+                  <input
+                    id="radarRegion"
+                    type="text"
+                    maxlength="100"
+                    oninput="userPickedLocation = true"
+                    placeholder="e.g., California, Odisha, Bavaria"
+                    class="w-full rounded-xl bg-[#0B0E14] border border-slate-700/80 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-cyancore focus:outline-none"
+                  />
                 </div>
               </div>
 
+              <!-- Worldwide City / Locality Lookup -->
               <div>
-                <label for="radarVillageOrPin" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-300 mb-1">
-                  Village / Gram Panchayat / Ward / 6-Digit Odisha PIN Code
+                <label for="radarCity" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-300 mb-1">
+                  City / Locality / Postal Code (Global)
                 </label>
-                <input
-                  id="radarVillageOrPin"
-                  type="text"
-                  maxlength="100"
-                  oninput="handleVillageOrPinInput(this.value)"
-                  placeholder="Enter village/GP name or 6-digit PIN (e.g., 754029)"
-                  class="w-full rounded-xl bg-[#0B0E14] border border-slate-700/80 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-cyancore focus:outline-none focus:ring-1 focus:ring-cyancore"
-                />
-                <div id="pinResolveStatus" class="text-[11px] font-mono text-slate-400 mt-1">
-                  Enter village/ward or Odisha PIN (75xxxx–77xxxx) for auto-resolution.
+                <div class="flex gap-2">
+                  <input
+                    id="radarCity"
+                    type="text"
+                    maxlength="100"
+                    oninput="userPickedLocation = true"
+                    placeholder="Any city or postcode (e.g., London, New York, Berlin, Mumbai)"
+                    class="flex-1 rounded-xl bg-[#0B0E14] border border-slate-700/80 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-cyancore focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onclick="lookupWorldwideCityOrPostal()"
+                    class="px-3 py-2 rounded-xl bg-cyancore/15 hover:bg-cyancore/25 border border-cyancore/40 text-xs font-mono font-bold text-cyancore shrink-0 cursor-pointer"
+                  >
+                    Locate
+                  </button>
                 </div>
+              </div>
+
+              <!-- Optional Odisha 30-District / 314-Block Quick Drilldown -->
+              <div id="odishaCascadeFields" class="hidden space-y-2.5 pt-2 border-t border-slate-800/80">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div class="min-w-0">
+                    <label for="radarDistrict" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-300 mb-1">
+                      Odisha District
+                    </label>
+                    <select
+                      id="radarDistrict"
+                      onchange="handleDistrictSelectChange(true)"
+                      class="w-full max-w-full rounded-xl bg-[#0B0E14] border border-slate-700/80 px-3 py-2 text-sm text-white focus:border-cyancore focus:outline-none focus:ring-1 focus:ring-cyancore"
+                    >
+                      <option value="Cuttack">Cuttack</option>
+                    </select>
+                  </div>
+
+                  <div class="min-w-0">
+                    <label for="radarBlock" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-300 mb-1">
+                      Block / Town
+                    </label>
+                    <select
+                      id="radarBlock"
+                      onchange="syncOdishaBlockToCity(true)"
+                      class="w-full max-w-full rounded-xl bg-[#0B0E14] border border-slate-700/80 px-3 py-2 text-sm text-white focus:border-cyancore focus:outline-none focus:ring-1 focus:ring-cyancore"
+                    >
+                      <option value="Athagarh">Athagarh</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label for="radarVillageOrPin" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-300 mb-1">
+                    Village / Gram Panchayat / 6-Digit Odisha PIN Code
+                  </label>
+                  <input
+                    id="radarVillageOrPin"
+                    type="text"
+                    maxlength="100"
+                    oninput="handleVillageOrPinInput(this.value)"
+                    placeholder="Enter village/GP name or 6-digit PIN (e.g., 754029)"
+                    class="w-full rounded-xl bg-[#0B0E14] border border-slate-700/80 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-cyancore focus:outline-none focus:ring-1 focus:ring-cyancore"
+                  />
+                </div>
+              </div>
+
+              <div id="pinResolveStatus" class="text-[11px] font-mono text-slate-400">
+                Supports GPS auto-lock, worldwide OpenStreetMap city lookup, or India/Odisha PINs.
               </div>
             </div>
 
@@ -733,52 +851,58 @@
                     onclick="toggleVoiceBroadcast()"
                     class="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-cyancore/15 hover:bg-cyancore/25 border border-cyancore/45 text-cyancore text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition cursor-pointer"
                   >
-                    <span id="listenVoiceLabel">&#128266; Listen in Odia / Hindi</span>
+                    <span id="listenVoiceLabel">&#128266; Listen Alert</span>
                   </button>
+
+                  <a
+                    id="downloadScanPdfBtn"
+                    href="#"
+                    class="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-crimsoncore/20 hover:bg-crimsoncore/30 border border-crimsoncore/50 text-rose-200 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition cursor-pointer"
+                  >
+                    <span id="downloadScanPdfLabel">Download Bilingual Scan PDF</span>
+                  </a>
                 </div>
               </div>
             </div>
 
-            <!-- 3 Language Alert Cards (Odia, Hindi, English) -->
-            <div>
-              <div class="flex items-center justify-between mb-3">
-                <span class="text-xs font-mono uppercase tracking-wider text-cyancore">Multi-Lingual Citizen Advisory Broadcast</span>
-                <div class="flex sm:hidden gap-1 bg-[#0B0E14] p-1 rounded-lg border border-slate-800">
-                  <button type="button" onclick="focusAlertLang('all')" class="lang-mobile-pill px-2 py-0.5 text-[10px] rounded bg-cyancore/20 text-cyancore font-semibold">All</button>
-                  <button type="button" onclick="focusAlertLang('or')" class="lang-mobile-pill px-2 py-0.5 text-[10px] rounded text-slate-400">ଓଡ଼ିଆ</button>
-                  <button type="button" onclick="focusAlertLang('hi')" class="lang-mobile-pill px-2 py-0.5 text-[10px] rounded text-slate-400">हिंदी</button>
-                  <button type="button" onclick="focusAlertLang('en')" class="lang-mobile-pill px-2 py-0.5 text-[10px] rounded text-slate-400">EN</button>
-                </div>
+            <!-- Bilingual Side-by-Side Advisory & Action Checklist (English + Selected Native Language) -->
+            <div class="space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-xs font-mono uppercase tracking-wider text-cyancore">Bilingual Threat Verdict &amp; Action Checklist</span>
+                <span id="scanGuidanceBadge" class="text-[11px] font-mono text-ambercore">Helpline: Global Bank Fraud Desk</span>
               </div>
 
-              <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                <!-- Odia Card -->
-                <div id="alertCard-or" class="glass-subcard rounded-xl p-4 border-l-4 border-l-cyancore">
-                  <div class="flex items-center justify-between mb-2">
-                    <span class="text-xs font-bold text-cyancore font-odia">ଓଡ଼ିଆ ସତର୍କତା (Odia)</span>
-                    <span class="text-[10px] font-mono text-slate-500">OR</span>
-                  </div>
-                  <p id="warnOdia" class="text-[13px] leading-relaxed text-slate-200 font-odia"></p>
-                </div>
-
-                <!-- Hindi Card -->
-                <div id="alertCard-hi" class="glass-subcard rounded-xl p-4 border-l-4 border-l-ambercore">
-                  <div class="flex items-center justify-between mb-2">
-                    <span class="text-xs font-bold text-ambercore font-hindi">हिंदी चेतावनी (Hindi)</span>
-                    <span class="text-[10px] font-mono text-slate-500">HI</span>
-                  </div>
-                  <p id="warnHindi" class="text-[13px] leading-relaxed text-slate-200 font-hindi"></p>
-                </div>
-
-                <!-- English Card -->
-                <div id="alertCard-en" class="glass-subcard rounded-xl p-4 border-l-4 border-l-slate-400">
-                  <div class="flex items-center justify-between mb-2">
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <!-- English Advisory & Checklist -->
+                <div id="alertCard-en" class="glass-subcard rounded-xl p-4 border-l-4 border-l-slate-400 space-y-2.5">
+                  <div class="flex items-center justify-between">
                     <span class="text-xs font-bold text-slate-200">English Advisory</span>
-                    <span class="text-[10px] font-mono text-slate-500">EN</span>
+                    <span class="text-[10px] font-mono text-slate-400">EN</span>
                   </div>
-                  <p id="warnEnglish" class="text-[13px] leading-relaxed text-slate-300"></p>
+                  <p id="warnEnglish" class="text-[13px] leading-relaxed text-slate-200"></p>
+                  <div class="pt-2 border-t border-slate-800/80">
+                    <div class="text-[10px] font-mono uppercase tracking-wider text-cyancore mb-1.5">Action Checklist (English)</div>
+                    <ol id="checklistEnglish" class="list-decimal list-inside space-y-1 text-xs text-slate-300"></ol>
+                  </div>
+                </div>
+
+                <!-- Selected Native Language Advisory & Checklist -->
+                <div id="alertCard-native" class="glass-subcard rounded-xl p-4 border-l-4 border-l-cyancore space-y-2.5">
+                  <div class="flex items-center justify-between">
+                    <span id="nativeCardTitle" class="text-xs font-bold text-cyancore">Native Language Advisory</span>
+                    <span id="nativeCardCodeBadge" class="text-[10px] font-mono text-cyancore">OR</span>
+                  </div>
+                  <div id="verdictNativeBadge" class="text-[11px] font-mono font-bold text-ambercore"></div>
+                  <p id="warnNative" class="text-[13px] leading-relaxed text-slate-200"></p>
+                  <div class="pt-2 border-t border-slate-800/80">
+                    <div class="text-[10px] font-mono uppercase tracking-wider text-emeraldcore mb-1.5">Action Checklist (Native Language)</div>
+                    <ol id="checklistNative" class="list-decimal list-inside space-y-1 text-xs text-slate-200"></ol>
+                  </div>
                 </div>
               </div>
+              <!-- Hidden backward-compatible spans -->
+              <span id="warnOdia" class="hidden"></span>
+              <span id="warnHindi" class="hidden"></span>
             </div>
 
             <!-- Live Network & Server Telemetry Box -->
@@ -897,24 +1021,59 @@
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label for="triagePhone" class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">Victim Mobile</label>
+                <label for="triagePhone" class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">Victim Contact / Phone</label>
                 <input
                   id="triagePhone"
                   type="tel"
                   required
-                  placeholder="e.g., 9437012345"
+                  placeholder="e.g., 9437012345 or +1-..."
                   class="w-full rounded-xl bg-[#0B0E14] border border-slate-700/80 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-cyancore focus:outline-none"
                 />
               </div>
               <div>
-                <label for="triageBank" class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">Victim Bank Name</label>
+                <label for="triageBank" class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">Victim Bank / Institution</label>
                 <input
                   id="triageBank"
                   type="text"
                   required
-                  placeholder="e.g., SBI Athagarh"
+                  placeholder="e.g., SBI, Chase, HSBC, Barclays"
                   class="w-full rounded-xl bg-[#0B0E14] border border-slate-700/80 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-cyancore focus:outline-none"
                 />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="triageCountry" class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">Country / Jurisdiction</label>
+                <select
+                  id="triageCountry"
+                  onchange="syncTriageCountryCurrency(this.value)"
+                  class="w-full rounded-xl bg-[#0B0E14] border border-slate-700/80 px-3 py-2.5 text-sm text-white focus:border-cyancore focus:outline-none"
+                >
+                  <option value="India">India (1930 / NCRP)</option>
+                  <option value="Global">Global / International</option>
+                  <option value="United States">United States (FBI IC3 / FTC)</option>
+                  <option value="United Kingdom">United Kingdom (159 / Action Fraud)</option>
+                  <option value="Germany">Germany (Polizei / Sperr-Notruf)</option>
+                  <option value="France">France (Cybermalveillance)</option>
+                  <option value="Spain">Spain (INCIBE 017)</option>
+                  <option value="United Arab Emirates">United Arab Emirates (eCrime)</option>
+                  <option value="Singapore">Singapore (ScamShield 1799)</option>
+                </select>
+              </div>
+              <div>
+                <label for="triageCurrency" class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">Currency</label>
+                <select
+                  id="triageCurrency"
+                  class="w-full rounded-xl bg-[#0B0E14] border border-slate-700/80 px-3 py-2.5 text-sm text-white focus:border-cyancore focus:outline-none"
+                >
+                  <option value="INR">INR (Rs.)</option>
+                  <option value="USD">USD ($)</option>
+                  <option value="EUR">EUR</option>
+                  <option value="GBP">GBP (£)</option>
+                  <option value="AED">AED</option>
+                  <option value="SGD">SGD (S$)</option>
+                </select>
               </div>
             </div>
 
@@ -973,7 +1132,8 @@
               Upload one or more fraudulent payment screenshots to extract <strong class="text-slate-200">12-digit UTRs, Scammer UPI handles, and exact timestamps</strong> for immediate Section 1930 bank freeze escalation.
             </p>
             <a
-              href="/api/generate-pdf/1"
+              id="demoCasePdfBtn"
+              href="/api/generate-pdf/1?lang=en"
               class="mt-5 px-4 py-2.5 rounded-xl btn-freeze-glow text-white text-xs font-bold tracking-wider uppercase inline-flex items-center gap-2"
             >
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
@@ -1029,7 +1189,20 @@
             <div class="glass-subcard rounded-xl p-4 sm:p-5">
               <div class="text-xs font-mono uppercase tracking-wider text-ambercore mb-4">Visual Money-Trail &amp; Freeze Escalation Timeline</div>
               <ol id="moneyTrailTimeline" class="relative border-l-2 border-slate-700 ml-2.5 space-y-4"></ol>
-              <div class="mt-4 pt-3 border-t border-slate-800/90 text-xs text-slate-300 leading-relaxed" id="triageForensicSummary"></div>
+            </div>
+
+            <!-- Bilingual Triage Summaries & Step-by-Step Action Checklists -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div class="glass-subcard rounded-xl p-4 border-l-4 border-l-slate-400 space-y-2">
+                <div class="text-xs font-bold text-slate-200">Forensic Summary &amp; Action Steps (English)</div>
+                <div id="triageForensicSummary" class="text-xs text-slate-300 leading-relaxed"></div>
+                <ol id="triageChecklistEn" class="list-decimal list-inside space-y-1 text-[11px] text-slate-300 pt-2 border-t border-slate-800"></ol>
+              </div>
+              <div id="triageNativeCard" class="glass-subcard rounded-xl p-4 border-l-4 border-l-cyancore space-y-2">
+                <div id="triageNativeHeading" class="text-xs font-bold text-cyancore">Native Language Summary &amp; Checklist</div>
+                <div id="triageNativeSummary" class="text-xs text-slate-200 leading-relaxed"></div>
+                <ol id="triageChecklistNative" class="list-decimal list-inside space-y-1 text-[11px] text-slate-200 pt-2 border-t border-slate-800"></ol>
+              </div>
             </div>
 
             <!-- Prominent Glowing PDF Download CTA -->
@@ -1041,7 +1214,7 @@
               <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
               </svg>
-              <span>DOWNLOAD 1930 &amp; BANK-FREEZE PDF DOSSIER</span>
+              <span id="downloadPdfLabel">DOWNLOAD BILINGUAL BANK-FREEZE PDF DOSSIER</span>
             </a>
           </div>
 
@@ -1146,9 +1319,9 @@
           <div class="flex flex-col gap-3 mb-3.5">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div class="min-w-0">
-                <span class="text-[11px] font-mono uppercase tracking-widest text-cyancore">State Command &amp; District Situational View</span>
+                <span class="text-[11px] font-mono uppercase tracking-widest text-cyancore">Global Command &amp; Regional Situational View</span>
                 <h2 class="text-base sm:text-lg font-bold text-white flex flex-wrap items-center gap-2">
-                  <span>Odisha State Cyber Telemetry Map</span>
+                  <span>Global Cyber Telemetry Map</span>
                   <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emeraldcore/10 border border-emeraldcore/35 text-emeraldcore text-[10px] font-mono font-semibold">
                     <span class="w-1.5 h-1.5 rounded-full bg-emeraldcore animate-ping"></span>
                     LIVE POLL 8s
@@ -1156,13 +1329,29 @@
                 </h2>
               </div>
 
-              <!-- Filter by District Dropdown -->
+              <!-- Global Quick-Filter Presets & Region Filters -->
               <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
-                <label for="heatmapDistrictFilter" class="text-[10px] font-mono uppercase tracking-wider text-slate-400 whitespace-nowrap">Filter by District:</label>
+                <select
+                  id="heatmapCountryFilter"
+                  onchange="onHeatmapCountryChange()"
+                  aria-label="Filter Map by Country"
+                  class="w-full sm:w-auto max-w-full rounded-xl bg-[#0B0E14] border border-cyancore/40 px-3 py-1.5 text-xs font-mono text-white focus:border-cyancore focus:outline-none cursor-pointer"
+                >
+                  <option value="ALL">Global Overview (All Countries)</option>
+                  <option value="India">India (National)</option>
+                  <option value="ODISHA">India — Odisha Grid (30 Districts)</option>
+                  <option value="United States">United States</option>
+                  <option value="United Kingdom">United Kingdom</option>
+                  <option value="Germany">Germany</option>
+                  <option value="France">France</option>
+                  <option value="Spain">Spain</option>
+                  <option value="United Arab Emirates">United Arab Emirates</option>
+                  <option value="Singapore">Singapore</option>
+                </select>
                 <select
                   id="heatmapDistrictFilter"
                   onchange="onHeatmapDistrictChange()"
-                  class="w-full sm:w-auto max-w-full rounded-xl bg-[#0B0E14] border border-cyancore/40 px-3 py-1.5 text-xs font-mono text-white focus:border-cyancore focus:outline-none"
+                  class="hidden w-full sm:w-auto max-w-full rounded-xl bg-[#0B0E14] border border-slate-700 px-3 py-1.5 text-xs font-mono text-white focus:border-cyancore focus:outline-none cursor-pointer"
                 >
                   <option value="ALL">All Odisha (30 Districts)</option>
                 </select>
@@ -1171,6 +1360,10 @@
 
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" onclick="applyMapQuickPreset('ALL')" class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-cyancore/15 text-cyancore border border-cyancore/40 cursor-pointer">Global Overview</button>
+                <button type="button" onclick="applyMapQuickPreset('India')" class="px-2.5 py-1 rounded-lg text-[11px] font-mono bg-[#0B0E14] hover:bg-slate-800 text-slate-200 border border-slate-700 cursor-pointer">India</button>
+                <button type="button" onclick="applyMapQuickPreset('ODISHA')" class="px-2.5 py-1 rounded-lg text-[11px] font-mono bg-[#0B0E14] hover:bg-slate-800 text-slate-200 border border-slate-700 cursor-pointer">Odisha Grid</button>
+                <button type="button" onclick="focusMapOnMyGps()" class="px-2.5 py-1 rounded-lg text-[11px] font-mono bg-[#0B0E14] hover:bg-slate-800 text-emeraldcore border border-emeraldcore/40 cursor-pointer">My GPS</button>
                 <button type="button" onclick="setHeatmapFilter('ALL')" id="filterBtn-ALL" class="hm-filter px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-cyancore/20 text-cyancore border border-cyancore/40 cursor-pointer">ALL</button>
                 <button type="button" onclick="setHeatmapFilter('HIGH_RISK')" id="filterBtn-HIGH_RISK" class="hm-filter px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-[#0B0E14] text-crimsoncore border border-slate-700 cursor-pointer">HIGH RISK</button>
                 <button type="button" onclick="setHeatmapFilter('SUSPICIOUS')" id="filterBtn-SUSPICIOUS" class="hm-filter px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-[#0B0E14] text-ambercore border border-slate-700 cursor-pointer">SUSPICIOUS</button>
@@ -1178,7 +1371,7 @@
                 <button type="button" onclick="refreshHeatmapData()" class="px-2.5 py-1 rounded-lg text-[11px] font-mono bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer">Sync</button>
                 <button type="button" id="clearDemoBtn" onclick="clearDemoData()" class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-crimsoncore/20 hover:bg-crimsoncore/30 text-rose-300 border border-crimsoncore/50 transition cursor-pointer">Clear Demo</button>
               </div>
-              <span id="activeDistrictBadge" class="text-[11px] font-mono text-cyancore/90">Scope: All 30 Odisha Districts</span>
+              <span id="activeDistrictBadge" class="text-[11px] font-mono text-cyancore/90">Scope: Global Overview</span>
             </div>
           </div>
 
@@ -1193,17 +1386,17 @@
               <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full border-2 border-cyancore bg-crimsoncore inline-block"></span> Verified Live GPS</span>
               <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-purple-400 inline-block"></span> Live Threat Feed</span>
             </div>
-            <span>Center: 20.9517° N, 85.0985° E (Odisha State Grid &bull; 30 Districts)</span>
+            <span id="mapGridMeta">Projection: Global Cyber Grid (WGS84 Worldwide)</span>
           </div>
         </div>
 
         <!-- Right Side Panel: Leaderboard + Scrolling Live Feed (4 cols) -->
         <div class="lg:col-span-4 min-w-0 space-y-5">
 
-          <!-- State-Wide District / Block / Village Threat Leaderboard -->
+          <!-- Worldwide Country / Region / City Threat Leaderboard -->
           <div class="glass-card rounded-2xl p-4 sm:p-5">
             <div class="flex items-center justify-between mb-3">
-              <h3 class="text-xs font-mono uppercase tracking-wider text-cyancore">Odisha District &amp; Block Leaderboard</h3>
+              <h3 class="text-xs font-mono uppercase tracking-wider text-cyancore">Global Country &amp; City Leaderboard</h3>
               <span class="text-[10px] font-mono text-slate-400">Click to focus map</span>
             </div>
             <div id="areaLeaderboard" class="cyber-scroll max-h-[300px] overflow-y-auto space-y-3 pr-1"></div>
@@ -1214,7 +1407,7 @@
             <div class="flex items-center justify-between mb-3">
               <h3 class="text-xs font-mono uppercase tracking-wider text-crimsoncore flex items-center gap-2">
                 <span class="w-2 h-2 rounded-full bg-crimsoncore animate-pulse"></span>
-                Live Odisha Scam Feed
+                Live Global Scam Feed
               </h3>
               <span id="feedCountLabel" class="text-[10px] font-mono text-slate-400">0 events</span>
             </div>
@@ -1295,28 +1488,57 @@
 
   <script>
     // =========================================================================
-    // STATE & CONSTANTS
+    // STATE, i18n & CONSTANTS
     // =========================================================================
     const SAMPLE_SCAMS = {
       rto: {
+        country: "India",
+        region: "Odisha",
+        city: "Athagarh",
         area: "Athagarh",
         text: "OD-RTO URGENT NOTICE: Vehicle OD-05-BL-4921 has pending e-Challan fine Rs 1,500. Download mParivahan_eChallan_2026.apk within 12 hours to view camera proof and avoid DL suspension."
       },
       arrest: {
+        country: "India",
+        region: "Odisha",
+        city: "Cuttack City",
         area: "Cuttack City",
         text: "MUMBAI CRIME BRANCH & CBI CYBER CELL: An illegal FedEx parcel with MDMA drugs was seized linked to your Aadhaar. You are under Digital Arrest. Join Skype video interrogation immediately or face warrant."
       },
       yojana: {
-        area: "Banki",
-        text: "PM Yojana & Subhadra DBT Bonus Rs 6,000 approved! Verify Aadhaar OTP and install Kisan_Yojana_Verify.apk at bit.ly/pm-yojana-odisha-claim before tonight."
+        country: "United States",
+        region: "New York",
+        city: "New York",
+        area: "New York",
+        text: "USPS / DHL URGENT DELIVERY: Unpaid customs fee $3.50 for your parcel. Confirm address & PayPal at https://bit.ly/usps-redelivery-verify or enter seed phrase in wallet."
       }
     };
 
+    const COUNTRY_COORDINATES = {
+      "Global": [20.0, 10.0, 2],
+      "India": [20.5937, 78.9629, 5],
+      "United States": [39.8283, -98.5795, 4],
+      "United Kingdom": [54.5, -2.5, 6],
+      "Germany": [51.1657, 10.4515, 6],
+      "France": [46.2276, 2.2137, 6],
+      "Spain": [40.4637, -3.7492, 6],
+      "United Arab Emirates": [24.4539, 54.3773, 7],
+      "Singapore": [1.3521, 103.8198, 11],
+      "Canada": [56.1304, -106.3468, 4],
+      "Australia": [-25.2744, 133.7751, 4],
+      "Japan": [36.2048, 138.2529, 5],
+      "Brazil": [-14.2350, -51.9253, 4],
+    };
+
+    let selectedLanguage = localStorage.getItem("salticor_lang") || "en";
+    let activeLocalePack = null;
     let lastScanResult = null;
+    let lastTriageResult = null;
     let selectedTriageFiles = [];
     let heatmapPayload = null;
     let activeRiskFilter = "ALL";
     let activeSourceFilter = "LIVE_FIELD";
+    let activeCountryFilter = "ALL";
     let activeDistrictFilter = "ALL";
     let odishaGeo = { center: [20.9517, 85.0985], default_zoom: 7, districts: [] };
     let districtMap = null;
@@ -1335,19 +1557,46 @@
       lat: null,
       lon: null,
       area: null,
+      country: null,
+      region: null,
+      city: null,
       source: "NONE",
     };
 
     // =========================================================================
-    // UTILITIES
+    // UTILITIES (XSS-SAFE ENTITY DECODING & TIMEZONE CLARITY)
     // =========================================================================
+    function decodeHtmlEntities(value) {
+      let s = String(value ?? "");
+      for (let i = 0; i < 2; i++) {
+        s = s
+          .replace(/&#x27;|&#39;/gi, "'")
+          .replace(/&quot;/gi, '"')
+          .replace(/&lt;/gi, "<")
+          .replace(/&gt;/gi, ">")
+          .replace(/&amp;/gi, "&");
+      }
+      return s;
+    }
+
+    function safeDisplay(value) {
+      return decodeHtmlEntities(value);
+    }
+
     function escapeHtml(value) {
-      return String(value ?? "")
+      return decodeHtmlEntities(value)
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
+    }
+
+    function formatDisplayTimestamp(ts) {
+      const s = safeDisplay(ts).trim();
+      if (!s) return "N/A";
+      if (/\b(IST|UTC|GMT|[+\-]\d{2}:?\d{2})\b/i.test(s)) return s;
+      return `${s} UTC`;
     }
 
     function switchTab(tabKey) {
@@ -1379,7 +1628,7 @@
           if (pendingFlyToReport && districtMap) {
             const target = pendingFlyToReport;
             pendingFlyToReport = null;
-            districtMap.flyTo([Number(target.latitude), Number(target.longitude)], 14, { duration: 1.0 });
+            districtMap.flyTo([Number(target.latitude), Number(target.longitude)], 12, { duration: 1.0 });
           }
           refreshHeatmapData();
           refreshNetworkGraph();
@@ -1390,7 +1639,73 @@
     }
 
     // =========================================================================
-    // ODISHA 30-DISTRICT / 314-BLOCK CASCADE, PIN RESOLVER & LIVE GEOLOCATION
+    // MULTI-LANGUAGE SELECTOR (14 WORLDWIDE & INDIAN LANGUAGES)
+    // =========================================================================
+    async function changeGlobalLanguage(langCode) {
+      selectedLanguage = langCode || "en";
+      localStorage.setItem("salticor_lang", selectedLanguage);
+      const sel = document.getElementById("globalLangSelect");
+      if (sel && sel.value !== selectedLanguage) sel.value = selectedLanguage;
+
+      try {
+        const res = await fetch(`/api/locales/${encodeURIComponent(selectedLanguage)}`, { cache: "no-store" });
+        if (res.ok) {
+          activeLocalePack = await res.json();
+          applyLocaleToUI(activeLocalePack);
+        }
+      } catch (err) {
+        console.error("Failed loading locale pack:", err);
+      }
+
+      const demoBtn = document.getElementById("demoCasePdfBtn");
+      if (demoBtn) demoBtn.href = `/api/generate-pdf/1?lang=${encodeURIComponent(selectedLanguage)}`;
+
+      if (lastScanResult) {
+        const scanPdfBtn = document.getElementById("downloadScanPdfBtn");
+        if (scanPdfBtn) scanPdfBtn.href = `/api/scan-pdf/${Number(lastScanResult.id)}?lang=${encodeURIComponent(selectedLanguage)}`;
+      }
+      if (lastTriageResult) {
+        const dlBtn = document.getElementById("downloadPdfBtn");
+        if (dlBtn) dlBtn.href = `/api/generate-pdf/${Number(lastTriageResult.case_id)}?lang=${encodeURIComponent(selectedLanguage)}`;
+      }
+      loadRecentCases();
+    }
+
+    function applyLocaleToUI(pack) {
+      if (!pack || !pack.ui) return;
+      const ui = pack.ui;
+      const mapText = (id, val) => {
+        const el = document.getElementById(id);
+        if (el && val) el.textContent = val;
+      };
+      mapText("tabTitle-radar", ui.tab_radar);
+      mapText("tabSub-radar", ui.tab_radar_sub);
+      mapText("tabTitle-triage", ui.tab_triage);
+      mapText("tabSub-triage", ui.tab_triage_sub);
+      mapText("tabTitle-heatmap", ui.tab_heatmap);
+      mapText("tabSub-heatmap", ui.tab_heatmap_sub);
+      mapText("radarLocationTitle", ui.location_heading);
+      mapText("downloadScanPdfLabel", ui.download_scan_pdf_btn);
+      mapText("downloadPdfLabel", ui.download_pdf_btn);
+
+      const scanBtnSpan = document.querySelector("#radarSubmitBtn span");
+      if (scanBtnSpan && ui.scan_btn) scanBtnSpan.textContent = ui.scan_btn;
+      const triageBtnSpan = document.querySelector("#triageSubmitBtn span");
+      if (triageBtnSpan && ui.triage_btn) triageBtnSpan.textContent = ui.triage_btn;
+
+      const isRtl = (pack.direction || "ltr").toLowerCase() === "rtl";
+      const nativeCard = document.getElementById("alertCard-native");
+      if (nativeCard) nativeCard.dir = isRtl ? "rtl" : "ltr";
+      const triageNative = document.getElementById("triageNativeCard");
+      if (triageNative) triageNative.dir = isRtl ? "rtl" : "ltr";
+
+      mapText("nativeCardTitle", `${pack.native_name || pack.name || "Native"} Advisory`);
+      mapText("nativeCardCodeBadge", String(pack.code || selectedLanguage).toUpperCase());
+      mapText("triageNativeHeading", `${pack.native_name || pack.name || "Native"} Summary & Checklist`);
+    }
+
+    // =========================================================================
+    // WORLDWIDE GEOCODING, PRESETS & ODISHA 30-DISTRICT / 314-BLOCK CASCADE
     // =========================================================================
     const ODISHA_DISTRICT_ALIAS = {
       anugul: "Angul",
@@ -1408,10 +1723,7 @@
 
     function matchOdishaDistrict(rawName) {
       if (!rawName || !odishaGeo.districts.length) return null;
-      const cleaned = String(rawName)
-        .replace(/\b(district|dist)\b/gi, "")
-        .trim()
-        .toLowerCase();
+      const cleaned = String(rawName).replace(/\b(district|dist)\b/gi, "").trim().toLowerCase();
       if (!cleaned) return null;
       if (ODISHA_DISTRICT_ALIAS[cleaned]) return ODISHA_DISTRICT_ALIAS[cleaned];
       for (const d of odishaGeo.districts) {
@@ -1457,21 +1769,28 @@
       if (preferredBlock) {
         const targetLow = preferredBlock.trim().toLowerCase();
         for (const opt of blockSelect.options) {
-          if (opt.value.toLowerCase() === targetLow || opt.value.toLowerCase().includes(targetLow) || targetLow.includes(opt.value.toLowerCase())) {
+          if (opt.value.toLowerCase() === targetLow || opt.value.toLowerCase().includes(targetLow)) {
             blockSelect.value = opt.value;
+            syncOdishaBlockToCity(false);
             return;
           }
         }
-        const customOpt = document.createElement("option");
-        customOpt.value = preferredBlock.trim();
-        customOpt.textContent = `${preferredBlock.trim()} (GPS / PIN Detected)`;
-        blockSelect.insertBefore(customOpt, blockSelect.firstChild);
-        blockSelect.value = customOpt.value;
-      } else if (districtName === "Cuttack") {
+      }
+      if (districtName === "Cuttack") {
         blockSelect.value = "Athagarh";
       } else if (distObj.blocks.length) {
         blockSelect.value = distObj.blocks[0];
       }
+      syncOdishaBlockToCity(false);
+    }
+
+    function syncOdishaBlockToCity(isUserAction = false) {
+      if (isUserAction) userPickedLocation = true;
+      const blk = document.getElementById("radarBlock")?.value;
+      const cityEl = document.getElementById("radarCity");
+      const regionEl = document.getElementById("radarRegion");
+      if (regionEl) regionEl.value = "Odisha";
+      if (cityEl && blk) cityEl.value = blk;
     }
 
     function handleDistrictSelectChange(isUserAction = false) {
@@ -1480,21 +1799,156 @@
       populateBlocksForDistrict(distName);
     }
 
-    function setCascadeLocation(districtName, blockName = null, villageText = null) {
-      if (userPickedLocation) return;
-      const distSelect = document.getElementById("radarDistrict");
-      const matchedDist = matchOdishaDistrict(districtName);
-      if (matchedDist && distSelect) {
-        distSelect.value = matchedDist;
-        populateBlocksForDistrict(matchedDist, blockName);
-        liveGeo.area = document.getElementById("radarBlock").value || matchedDist;
-      } else if (blockName) {
-        populateBlocksForDistrict(distSelect.value || "Cuttack", blockName);
-        liveGeo.area = blockName;
+    function handleCountrySelectChange(isUserAction = false) {
+      if (isUserAction) userPickedLocation = true;
+      const sel = document.getElementById("radarCountry");
+      const customEl = document.getElementById("radarCustomCountry");
+      if (!sel || !customEl) return;
+      customEl.classList.toggle("hidden", sel.value !== "Other");
+      const odishaPanel = document.getElementById("odishaCascadeFields");
+      if (sel.value !== "India" && odishaPanel) {
+        odishaPanel.classList.add("hidden");
       }
-      const villageInput = document.getElementById("radarVillageOrPin");
-      if (villageInput && villageText && !villageInput.value.trim()) {
-        villageInput.value = villageText;
+      if (sel.value !== "Other" && sel.value !== "Global") {
+        syncTriageCountryCurrency(sel.value);
+      }
+    }
+
+    function applyRadarLocationPreset(preset, isUserAction = false) {
+      if (isUserAction) userPickedLocation = true;
+      const countrySel = document.getElementById("radarCountry");
+      const regionEl = document.getElementById("radarRegion");
+      const cityEl = document.getElementById("radarCity");
+      const customEl = document.getElementById("radarCustomCountry");
+      const odishaPanel = document.getElementById("odishaCascadeFields");
+
+      if (customEl) customEl.classList.add("hidden");
+
+      if (preset === "IN_ODISHA") {
+        if (countrySel) countrySel.value = "India";
+        if (regionEl) regionEl.value = "Odisha";
+        if (odishaPanel) odishaPanel.classList.remove("hidden");
+        populateBlocksForDistrict(document.getElementById("radarDistrict")?.value || "Cuttack");
+        syncTriageCountryCurrency("India");
+      } else if (preset === "GLOBAL") {
+        if (odishaPanel) odishaPanel.classList.add("hidden");
+        if (countrySel) countrySel.value = liveGeo.country && countrySel.querySelector(`option[value="${liveGeo.country}"]`) ? liveGeo.country : "Global";
+        if (regionEl && liveGeo.region) regionEl.value = liveGeo.region;
+        if (cityEl && liveGeo.city) cityEl.value = liveGeo.city;
+      } else {
+        if (odishaPanel) odishaPanel.classList.add("hidden");
+        if (countrySel) countrySel.value = preset;
+        if (regionEl) regionEl.value = "";
+        if (cityEl) cityEl.value = "";
+        syncTriageCountryCurrency(preset);
+      }
+    }
+
+    function syncTriageCountryCurrency(countryName) {
+      const tc = document.getElementById("triageCountry");
+      const cur = document.getElementById("triageCurrency");
+      if (tc && tc.querySelector(`option[value="${countryName}"]`)) {
+        tc.value = countryName;
+      }
+      const currencyMap = {
+        "India": "INR",
+        "United States": "USD",
+        "Global": "USD",
+        "United Kingdom": "GBP",
+        "Germany": "EUR",
+        "France": "EUR",
+        "Spain": "EUR",
+        "United Arab Emirates": "AED",
+        "Singapore": "SGD",
+      };
+      if (cur && currencyMap[countryName]) {
+        cur.value = currencyMap[countryName];
+      }
+    }
+
+    async function lookupWorldwideCityOrPostal() {
+      const cityVal = (document.getElementById("radarCity")?.value || "").trim();
+      const regionVal = (document.getElementById("radarRegion")?.value || "").trim();
+      const countrySel = document.getElementById("radarCountry")?.value || "";
+      const customCountry = (document.getElementById("radarCustomCountry")?.value || "").trim();
+      const countryQuery = countrySel === "Other" ? customCountry : (countrySel === "Global" ? "" : countrySel);
+      const query = [cityVal, regionVal, countryQuery].filter(Boolean).join(", ");
+      const statusEl = document.getElementById("pinResolveStatus");
+      if (!query) return;
+
+      if (statusEl) {
+        statusEl.className = "text-[11px] font-mono text-cyancore";
+        statusEl.textContent = `Resolving global coordinates for "${query}"...`;
+      }
+
+      try {
+        const res = await fetchWithTimeout(
+          `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=1&q=${encodeURIComponent(query)}`,
+          { headers: { Accept: "application/json" } },
+          5000
+        );
+        if (!res.ok) throw new Error("Nominatim search error");
+        const arr = await res.json();
+        if (!Array.isArray(arr) || !arr.length) throw new Error("No match found");
+        const hit = arr[0];
+        const addr = hit.address || {};
+        const lat = Number(hit.lat);
+        const lon = Number(hit.lon);
+        const cName = addr.country || countryQuery || "Global";
+        const rName = addr.state || addr.region || addr.county || regionVal;
+        const lName = addr.city || addr.town || addr.village || addr.municipality || cityVal || rName;
+
+        if (Number.isFinite(lat) && Number.isFinite(lon)) {
+          liveGeo = { lat, lon, area: lName, country: cName, region: rName, city: lName, source: "SEARCH" };
+          setGlobalFormLocation(cName, rName, lName);
+          updateGpsBadge(`LOCKED: ${lName}, ${cName} (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
+          if (statusEl) {
+            statusEl.className = "text-[11px] font-mono text-emeraldcore";
+            statusEl.textContent = `RESOLVED: ${lName}${rName ? ` • ${rName}` : ""} • ${cName} (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
+          }
+        }
+      } catch {
+        if (statusEl) {
+          statusEl.className = "text-[11px] font-mono text-ambercore";
+          statusEl.textContent = `Using entered location "${query}" (offline/rate-limited geocoder).`;
+        }
+      }
+    }
+
+    function setGlobalFormLocation(country, region, city) {
+      if (userPickedLocation) return;
+      const countrySel = document.getElementById("radarCountry");
+      const customEl = document.getElementById("radarCustomCountry");
+      const regionEl = document.getElementById("radarRegion");
+      const cityEl = document.getElementById("radarCity");
+      const odishaPanel = document.getElementById("odishaCascadeFields");
+      const presetEl = document.getElementById("radarLocationPreset");
+
+      if (country && countrySel) {
+        if (countrySel.querySelector(`option[value="${country}"]`)) {
+          countrySel.value = country;
+          if (customEl) customEl.classList.add("hidden");
+        } else {
+          countrySel.value = "Other";
+          if (customEl) {
+            customEl.value = country;
+            customEl.classList.remove("hidden");
+          }
+        }
+        syncTriageCountryCurrency(country);
+      }
+      if (regionEl && region) regionEl.value = region;
+      if (cityEl && city) cityEl.value = city;
+
+      const isOdisha = String(region || "").toLowerCase().includes("odisha") || String(region || "").toLowerCase().includes("orissa");
+      if (isOdisha && odishaPanel) {
+        odishaPanel.classList.remove("hidden");
+        if (presetEl) presetEl.value = "IN_ODISHA";
+        const matchedDist = matchOdishaDistrict(city || region);
+        if (matchedDist) {
+          document.getElementById("radarDistrict").value = matchedDist;
+          populateBlocksForDistrict(matchedDist, city);
+        }
       }
     }
 
@@ -1505,11 +1959,8 @@
         const data = await res.json();
         if (data && Array.isArray(data.districts) && data.districts.length) {
           odishaGeo = data;
-
           const distSelect = document.getElementById("radarDistrict");
           const hmDistFilter = document.getElementById("heatmapDistrictFilter");
-          const prevRadarDist = distSelect ? distSelect.value : "Cuttack";
-
           if (distSelect) {
             distSelect.innerHTML = "";
             data.districts.forEach((d) => {
@@ -1518,12 +1969,10 @@
               opt.textContent = `${d.name} (${d.blocks.length} Blocks)`;
               distSelect.appendChild(opt);
             });
-            distSelect.value = matchOdishaDistrict(prevRadarDist) || "Cuttack";
-            populateBlocksForDistrict(distSelect.value);
+            distSelect.value = "Cuttack";
+            populateBlocksForDistrict("Cuttack");
           }
-
           if (hmDistFilter) {
-            const prevFilter = hmDistFilter.value || "ALL";
             hmDistFilter.innerHTML = `<option value="ALL">All Odisha (${data.districts.length} Districts)</option>`;
             data.districts.forEach((d) => {
               const opt = document.createElement("option");
@@ -1531,11 +1980,10 @@
               opt.textContent = `${d.name} District`;
               hmDistFilter.appendChild(opt);
             });
-            hmDistFilter.value = prevFilter;
           }
         }
       } catch (err) {
-        console.error("Failed loading Odisha Geo dataset:", err);
+        console.error("Failed loading geo dataset:", err);
       }
     }
 
@@ -1544,14 +1992,7 @@
       const val = String(rawValue || "").trim();
       const statusEl = document.getElementById("pinResolveStatus");
       const pinMatch = val.match(/\b(7[5-7]\d{4})\b/);
-      if (!pinMatch) {
-        if (statusEl && !val) {
-          statusEl.className = "text-[11px] font-mono text-slate-400 mt-1";
-          statusEl.textContent = "Enter village/ward or Odisha PIN (75xxxx–77xxxx) for auto-resolution.";
-        }
-        return;
-      }
-
+      if (!pinMatch) return;
       const pin = pinMatch[1];
       if (pin === lastLookedUpPin) return;
       if (pinLookupTimer) clearTimeout(pinLookupTimer);
@@ -1561,59 +2002,36 @@
     async function resolveOdishaPinCode(pin, overwriteInput = false) {
       const statusEl = document.getElementById("pinResolveStatus");
       lastLookedUpPin = pin;
-      if (statusEl) {
-        statusEl.className = "text-[11px] font-mono text-cyancore mt-1";
-        statusEl.textContent = `Resolving Odisha PIN ${pin}...`;
-      }
-
       try {
         const res = await fetchWithTimeout(
           `https://api.postalpincode.in/pincode/${encodeURIComponent(pin)}`,
           { headers: { Accept: "application/json" } },
           4000
         );
-        if (!res.ok) throw new Error("PIN API non-200");
         const payload = await res.json();
         const first = Array.isArray(payload) ? payload[0] : null;
-        if (!first || first.Status !== "Success" || !Array.isArray(first.PostOffice) || !first.PostOffice.length) {
-          if (statusEl) {
-            statusEl.className = "text-[11px] font-mono text-ambercore mt-1";
-            statusEl.textContent = `PIN ${pin} returned no Odisha Post Office match — enter Village/Block manually.`;
-          }
-          return;
-        }
-
+        if (!first || first.Status !== "Success" || !first.PostOffice?.length) return;
         const po = first.PostOffice[0];
         const poDistrict = matchOdishaDistrict(po.District) || "Cuttack";
         const poBlock = (po.Block && po.Block !== "NA" ? po.Block : po.Taluk && po.Taluk !== "NA" ? po.Taluk : po.Division) || "";
         const poVillage = po.Name || "";
-
-        const distSelect = document.getElementById("radarDistrict");
-        if (distSelect && matchOdishaDistrict(poDistrict)) {
-          distSelect.value = poDistrict;
-          populateBlocksForDistrict(poDistrict, poBlock);
+        document.getElementById("radarDistrict").value = poDistrict;
+        populateBlocksForDistrict(poDistrict, poBlock);
+        if (overwriteInput && poVillage) {
+          document.getElementById("radarVillageOrPin").value = `${poVillage} (${pin})`;
         }
-
-        const villageInput = document.getElementById("radarVillageOrPin");
-        if (villageInput && overwriteInput && poVillage) {
-          villageInput.value = `${poVillage} (${pin})`;
-        }
-
         if (statusEl) {
-          statusEl.className = "text-[11px] font-mono text-emeraldcore mt-1";
-          statusEl.textContent = `PIN ${pin} LOCKED: ${poVillage}${poBlock ? ` • ${poBlock}` : ""} • ${poDistrict} District`;
+          statusEl.className = "text-[11px] font-mono text-emeraldcore";
+          statusEl.textContent = `PIN ${pin} LOCKED: ${poVillage} • ${poBlock} • ${poDistrict}`;
         }
       } catch {
-        if (statusEl) {
-          statusEl.className = "text-[11px] font-mono text-ambercore mt-1";
-          statusEl.textContent = `Offline PIN fallback for ${pin} — District/Block preserved; enter village name manually.`;
-        }
+        // Safe fallback
       }
     }
 
     function updateGpsBadge(labelText) {
       const el = document.getElementById("gpsStatusText");
-      if (el) el.textContent = labelText;
+      if (el) el.textContent = safeDisplay(labelText);
     }
 
     async function fetchWithTimeout(url, options = {}, timeoutMs = 4500) {
@@ -1633,57 +2051,39 @@
         const data = await res.json();
         const lat = Number(data.latitude);
         const lon = Number(data.longitude);
-        const areaName = (data.city || data.region || "Athagarh").trim();
+        const countryName = (data.country_name || "Global").trim();
+        const regionName = (data.region || "").trim();
+        const cityName = (data.city || data.region || countryName).trim();
         if (Number.isFinite(lat) && Number.isFinite(lon)) {
-          liveGeo = { lat, lon, area: areaName, source: "IP" };
-          setCascadeLocation(areaName, areaName, null);
-          updateGpsBadge(`GPS LOCKED (IP): ${liveGeo.area} (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
+          liveGeo = { lat, lon, area: cityName, country: countryName, region: regionName, city: cityName, source: "IP" };
+          setGlobalFormLocation(countryName, regionName, cityName);
+          updateGpsBadge(`GPS LOCKED (IP): ${cityName}, ${countryName} (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
           return;
         }
       } catch {
-        // Offline / blocked fallback without raising console error
+        // Offline safe
       }
-      const fallbackDist = document.getElementById("radarDistrict")?.value || "Cuttack";
-      const fallbackBlk = document.getElementById("radarBlock")?.value || "Athagarh";
-      updateGpsBadge(`MANUAL GRID: ${fallbackDist} • ${fallbackBlk}`);
+      updateGpsBadge("GLOBAL MODE: AUTO / MANUAL LOCATION");
     }
 
     async function resolveGpsCoordinates(lat, lon) {
-      liveGeo = { lat, lon, area: null, source: "GPS" };
-      updateGpsBadge(`GPS LOCKED: Resolving Odisha Location (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
+      liveGeo = { lat, lon, area: null, country: null, region: null, city: null, source: "GPS" };
+      updateGpsBadge(`GPS LOCKED: Resolving (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
       try {
         const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`;
         const res = await fetchWithTimeout(url, { headers: { Accept: "application/json" } }, 4500);
         if (!res.ok) throw new Error("nominatim error");
         const geo = await res.json();
         const addr = geo.address || {};
-        const detectedDist = matchOdishaDistrict(addr.state_district || addr.county || addr.city);
-        const detectedBlock =
-          addr.county ||
-          addr.city_district ||
-          addr.town ||
-          addr.city ||
-          "";
-        const detectedVillage =
-          addr.village ||
-          addr.hamlet ||
-          addr.neighbourhood ||
-          addr.suburb ||
-          "";
-        const localityLabel = detectedVillage || detectedBlock || detectedDist || "Athagarh";
-        const villageWithPin =
-          addr.postcode && /^7[5-7]\d{4}$/.test(String(addr.postcode).trim()) && detectedVillage
-            ? `${detectedVillage} (${String(addr.postcode).trim()})`
-            : detectedVillage;
+        const cName = addr.country || "Global";
+        const rName = addr.state || addr.region || addr.state_district || "";
+        const lName = addr.city || addr.town || addr.village || addr.municipality || addr.county || rName || cName;
 
-        setCascadeLocation(detectedDist, detectedBlock || localityLabel, villageWithPin || null);
-        liveGeo.area = localityLabel;
-        updateGpsBadge(`GPS LOCKED: ${detectedDist ? `${detectedDist} • ` : ""}${localityLabel} (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
+        liveGeo = { lat, lon, area: lName, country: cName, region: rName, city: lName, source: "GPS" };
+        setGlobalFormLocation(cName, rName, lName);
+        updateGpsBadge(`GPS LOCKED: ${lName}, ${cName} (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
       } catch {
-        const currentDist = document.getElementById("radarDistrict")?.value || "Cuttack";
-        const currentBlock = document.getElementById("radarBlock")?.value || "Athagarh";
-        liveGeo.area = currentBlock;
-        updateGpsBadge(`GPS LOCKED: ${currentDist} • ${currentBlock} (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
+        updateGpsBadge(`GPS LOCKED: (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
       }
     }
 
@@ -1700,37 +2100,14 @@
     }
 
     // =========================================================================
-    // TAB 1: PUBLIC SCAM-RADAR
+    // TAB 1: PUBLIC SCAM-RADAR (BILINGUAL RENDERING)
     // =========================================================================
     function applySampleScam(key) {
       const sample = SAMPLE_SCAMS[key];
       if (!sample) return;
-      if (!liveGeo.area) {
-        setCascadeLocation("Cuttack", sample.area, null);
-      }
+      userPickedLocation = false;
+      setGlobalFormLocation(sample.country, sample.region, sample.city);
       document.getElementById("radarText").value = sample.text;
-    }
-
-    function focusAlertLang(mode) {
-      const cards = {
-        or: document.getElementById("alertCard-or"),
-        hi: document.getElementById("alertCard-hi"),
-        en: document.getElementById("alertCard-en"),
-      };
-      Object.entries(cards).forEach(([lang, el]) => {
-        if (!el) return;
-        el.classList.toggle("hidden", mode !== "all" && mode !== lang);
-      });
-      document.querySelectorAll(".lang-mobile-pill").forEach((btn) => {
-        const match =
-          (mode === "all" && btn.textContent === "All") ||
-          (mode === "or" && btn.textContent.includes("ଓଡ଼ିଆ")) ||
-          (mode === "hi" && btn.textContent.includes("हिंदी")) ||
-          (mode === "en" && btn.textContent === "EN");
-        btn.className = match
-          ? "lang-mobile-pill px-2 py-0.5 text-[10px] rounded bg-cyancore/20 text-cyancore font-semibold"
-          : "lang-mobile-pill px-2 py-0.5 text-[10px] rounded text-slate-400";
-      });
     }
 
     function updateRiskGauge(score, level) {
@@ -1738,18 +2115,11 @@
       const arcLength = 251.33;
       const offset = arcLength * (1 - clamped / 100);
       const angle = -90 + (clamped / 100) * 180;
-
-      const colorMap = {
-        HIGH_RISK: "#FF2A55",
-        SUSPICIOUS: "#FFB020",
-        SAFE: "#00E676",
-      };
+      const colorMap = { HIGH_RISK: "#FF2A55", SUSPICIOUS: "#FFB020", SAFE: "#00E676" };
       const color = colorMap[level] || "#00D2FF";
-
       const arc = document.getElementById("gaugeActiveArc");
       arc.style.stroke = color;
       arc.style.strokeDashoffset = offset.toFixed(2);
-
       document.getElementById("gaugeNeedle").setAttribute("transform", `rotate(${angle.toFixed(1)} 100 110)`);
       const numEl = document.getElementById("radarScoreNum");
       numEl.textContent = `${clamped}%`;
@@ -1759,8 +2129,7 @@
     function renderRadarResult(data) {
       lastScanResult = data;
       document.getElementById("radarEmptyState").classList.add("hidden");
-      const resultCard = document.getElementById("radarResultCard");
-      resultCard.classList.remove("hidden");
+      document.getElementById("radarResultCard").classList.remove("hidden");
 
       const badge = document.getElementById("radarRiskBadge");
       if (data.risk_level === "HIGH_RISK") {
@@ -1770,19 +2139,59 @@
       } else {
         badge.className = "px-3 py-1 rounded-full text-xs font-mono font-bold uppercase tracking-wider bg-emeraldcore/20 text-emeraldcore border border-emeraldcore/50";
       }
-      badge.textContent = `${data.risk_level.replace("_", " ")} (${data.risk_score}%)`;
+      badge.textContent = `${safeDisplay(data.risk_level).replace("_", " ")} (${data.risk_score}%)`;
 
-      const locLabel = [data.district, data.block, data.village_ward].filter(Boolean).join(" • ") || data.ward_area;
+      const locLabel = [data.city || data.block || data.ward_area, data.region || data.district, data.country]
+        .filter((x) => x && x !== "Global")
+        .map(safeDisplay)
+        .filter((v, i, a) => a.indexOf(v) === i)
+        .join(" • ") || "Global";
       document.getElementById("radarWardBadge").textContent = locLabel;
-      document.getElementById("radarScamType").textContent = data.scam_type;
-      document.getElementById("radarEngineTag").textContent = `Engine: ${data.analysis_source}`;
+      document.getElementById("radarScamType").textContent = safeDisplay(data.scam_type);
+      document.getElementById("radarEngineTag").textContent = `Engine: ${safeDisplay(data.analysis_source)} | ${formatDisplayTimestamp(data.timestamp)}`;
       document.getElementById("radarCoordsTag").textContent = `GPS: ${Number(data.latitude).toFixed(4)}, ${Number(data.longitude).toFixed(4)}`;
 
-      document.getElementById("warnOdia").textContent = data.warning_odia;
-      document.getElementById("warnHindi").textContent = data.warning_hindi;
-      document.getElementById("warnEnglish").textContent = data.warning_english;
+      // Bilingual Side-by-Side Output
+      document.getElementById("warnEnglish").textContent = safeDisplay(data.warning_english);
+      document.getElementById("warnOdia").textContent = safeDisplay(data.warning_odia);
+      document.getElementById("warnHindi").textContent = safeDisplay(data.warning_hindi);
 
-      // Render Live Network & Server Telemetry Box
+      const enList = document.getElementById("checklistEnglish");
+      if (enList) {
+        enList.innerHTML = (data.checklist_english || [])
+          .map((item) => `<li>${escapeHtml(item)}</li>`)
+          .join("");
+      }
+
+      const nativeDir = (data.selected_language_dir || "ltr").toLowerCase();
+      const nativeCard = document.getElementById("alertCard-native");
+      if (nativeCard) nativeCard.dir = nativeDir === "rtl" ? "rtl" : "ltr";
+
+      const nativeName = safeDisplay(data.selected_language_native || data.selected_language_name || "Native");
+      document.getElementById("nativeCardTitle").textContent = `${nativeName} Advisory`;
+      document.getElementById("nativeCardCodeBadge").textContent = String(data.selected_language || selectedLanguage).toUpperCase();
+      document.getElementById("verdictNativeBadge").textContent = safeDisplay(data.verdict_native || "");
+      document.getElementById("warnNative").textContent = safeDisplay(data.warning_native || data.warning_english);
+
+      const natList = document.getElementById("checklistNative");
+      if (natList) {
+        natList.innerHTML = (data.checklist_native || [])
+          .map((item) => `<li>${escapeHtml(item)}</li>`)
+          .join("");
+      }
+
+      const g = data.country_guidance || {};
+      const gBadge = document.getElementById("scanGuidanceBadge");
+      if (gBadge && g.helpline) {
+        gBadge.textContent = `Guidance (${safeDisplay(data.country || "Global")}): ${safeDisplay(g.helpline)} • ${safeDisplay(g.portal)}`;
+      }
+
+      const scanPdfBtn = document.getElementById("downloadScanPdfBtn");
+      if (scanPdfBtn) {
+        scanPdfBtn.href = data.scan_pdf_url || `/api/scan-pdf/${Number(data.id)}?lang=${encodeURIComponent(selectedLanguage)}`;
+      }
+
+      // Network Intel
       const net = data.network_intel;
       document.getElementById("netDomainBadge").textContent = net && net.domain ? `Target: ${net.domain}` : "No External Domain";
       document.getElementById("netResolvedIp").textContent = net && net.resolved_ip ? net.resolved_ip : (net ? "Unresolved / Offline" : "N/A (No URL)");
@@ -1790,7 +2199,7 @@
       const ageEl = document.getElementById("netDomainAge");
       if (net && net.domain_age_days !== null && net.domain_age_days !== undefined) {
         const days = Number(net.domain_age_days);
-        ageEl.textContent = days < 30 ? `${days} days (NEWLY REGISTERED!)` : `${days.toLocaleString("en-IN")} days`;
+        ageEl.textContent = days < 30 ? `${days} days (NEWLY REGISTERED!)` : `${days.toLocaleString("en-US")} days`;
         ageEl.className = days < 30 ? "text-xs font-mono font-bold text-crimsoncore mt-1" : "text-xs font-mono font-bold text-emeraldcore mt-1";
       } else {
         ageEl.textContent = net ? "WHOIS Protected / N/A" : "N/A";
@@ -1808,78 +2217,63 @@
       }
 
       document.getElementById("netGpsCoords").textContent =
-        `${Number(data.latitude).toFixed(5)}, ${Number(data.longitude).toFixed(5)} (${[data.district, data.block || data.ward_area].filter(Boolean).join(" • ")})`;
+        `${Number(data.latitude).toFixed(5)}, ${Number(data.longitude).toFixed(5)} (${locLabel})`;
 
-      // Render Audio Call Red-Flag Transcript Card when an audio recording was scanned
+      // Audio Card
       const audioCard = document.getElementById("audioForensicsCard");
       if (data.forensics && data.forensics.file_type === "AUDIO") {
         audioCard.classList.remove("hidden");
-        document.getElementById("audioFilenameBadge").textContent = data.forensics.filename;
+        document.getElementById("audioFilenameBadge").textContent = safeDisplay(data.forensics.filename);
         document.getElementById("audioTranscriptExcerpt").textContent =
-          data.forensics.transcript_excerpt || "Call transcript unavailable.";
+          safeDisplay(data.forensics.transcript_excerpt || "Call transcript unavailable.");
         const flagsEl = document.getElementById("audioRedFlagsList");
         const flags = data.forensics.red_flag_phrases || [];
-        if (flags.length) {
-          flagsEl.innerHTML = flags
-            .map((f) => `<div class="px-3 py-1.5 rounded-lg bg-crimsoncore/15 border border-crimsoncore/40 text-xs text-rose-200">&bull; ${escapeHtml(f)}</div>`)
-            .join("");
-        } else {
-          flagsEl.innerHTML = `<div class="text-xs font-mono text-emeraldcore">No coercive Digital Arrest phrases detected.</div>`;
-        }
+        flagsEl.innerHTML = flags.length
+          ? flags.map((f) => `<div class="px-3 py-1.5 rounded-lg bg-crimsoncore/15 border border-crimsoncore/40 text-xs text-rose-200">&bull; ${escapeHtml(f)}</div>`).join("")
+          : `<div class="text-xs font-mono text-emeraldcore">No coercive phrases detected.</div>`;
       } else {
         audioCard.classList.add("hidden");
       }
 
-      if ("speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-        document.getElementById("listenVoiceLabel").innerHTML = "&#128266; Listen in Odia / Hindi";
-      }
-
-      // Render APK Static Forensics Card when an .apk file was scanned
+      // APK Card
       const apkCard = document.getElementById("apkForensicsCard");
       if (data.forensics && data.forensics.file_type === "APK") {
         apkCard.classList.remove("hidden");
-        document.getElementById("apkFilenameBadge").textContent = data.forensics.filename;
+        document.getElementById("apkFilenameBadge").textContent = safeDisplay(data.forensics.filename);
         document.getElementById("apkSha256").textContent = data.forensics.sha256;
-
         const permsEl = document.getElementById("apkPermissionsList");
         const perms = data.forensics.detected_permissions || [];
-        if (perms.length) {
-          permsEl.innerHTML = perms
-            .map((p) => `<span class="px-2.5 py-1 rounded-md bg-crimsoncore/20 border border-crimsoncore/50 text-[11px] font-mono font-bold text-rose-200">${escapeHtml(p)}</span>`)
-            .join("");
-        } else {
-          permsEl.innerHTML = `<span class="px-2.5 py-1 rounded-md bg-emeraldcore/15 border border-emeraldcore/35 text-[11px] font-mono text-emeraldcore">None Detected</span>`;
-        }
-
+        permsEl.innerHTML = perms.length
+          ? perms.map((p) => `<span class="px-2.5 py-1 rounded-md bg-crimsoncore/20 border border-crimsoncore/50 text-[11px] font-mono font-bold text-rose-200">${escapeHtml(p)}</span>`).join("")
+          : `<span class="px-2.5 py-1 rounded-md bg-emeraldcore/15 border border-emeraldcore/35 text-[11px] font-mono text-emeraldcore">None Detected</span>`;
         const urlsEl = document.getElementById("apkUrlsList");
         const urls = data.forensics.leaked_urls || [];
-        if (urls.length) {
-          urlsEl.innerHTML = urls
-            .map((u) => `<div class="px-2.5 py-1.5 rounded bg-[#0B0E14] border border-ambercore/30 font-mono text-[11px] text-ambercore break-all">${escapeHtml(u)}</div>`)
-            .join("");
-        } else {
-          urlsEl.innerHTML = `<div class="text-xs font-mono text-emeraldcore">No external C2 or Telegram URLs detected</div>`;
-        }
+        urlsEl.innerHTML = urls.length
+          ? urls.map((u) => `<div class="px-2.5 py-1.5 rounded bg-[#0B0E14] border border-ambercore/30 font-mono text-[11px] text-ambercore break-all">${escapeHtml(u)}</div>`).join("")
+          : `<div class="text-xs font-mono text-emeraldcore">No external C2 or Telegram URLs detected</div>`;
       } else {
         apkCard.classList.add("hidden");
       }
 
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        document.getElementById("listenVoiceLabel").innerHTML = "&#128266; Listen Alert";
+      }
       requestAnimationFrame(() => updateRiskGauge(data.risk_score, data.risk_level));
-      focusAlertLang("all");
     }
 
     function getSelectedRadarLocation() {
-      const district = document.getElementById("radarDistrict")?.value || "Cuttack";
-      const block = document.getElementById("radarBlock")?.value || "Athagarh";
-      const village_ward = (document.getElementById("radarVillageOrPin")?.value || "").trim();
-      return {
-        district,
-        block,
-        village_ward,
-        area: block || district,
-        detected_area: liveGeo.area && block === liveGeo.area ? liveGeo.area : (block || district),
-      };
+      const countrySel = document.getElementById("radarCountry")?.value || "Global";
+      const customCountry = (document.getElementById("radarCustomCountry")?.value || "").trim();
+      const country = countrySel === "Other" ? (customCountry || "Global") : countrySel;
+      const region = (document.getElementById("radarRegion")?.value || "").trim();
+      const city = (document.getElementById("radarCity")?.value || "").trim();
+      const isOdisha = !document.getElementById("odishaCascadeFields")?.classList.contains("hidden");
+      const district = isOdisha ? (document.getElementById("radarDistrict")?.value || "") : region;
+      const block = isOdisha ? (document.getElementById("radarBlock")?.value || "") : city;
+      const village_ward = isOdisha ? (document.getElementById("radarVillageOrPin")?.value || "").trim() : "";
+      const area = city || block || region || country || "Global";
+      return { country, region, city: city || block, district, block, village_ward, area, detected_area: area };
     }
 
     async function handleRadarSubmit(e) {
@@ -1890,10 +2284,13 @@
 
       const btn = document.getElementById("radarSubmitBtn");
       btn.disabled = true;
-      btn.innerHTML = `<span class="w-4 h-4 border-2 border-[#0B0E14] border-t-transparent rounded-full animate-spin"></span><span>ANALYZING THREAT &amp; NETWORK INTEL...</span>`;
+      btn.innerHTML = `<span class="w-4 h-4 border-2 border-[#0B0E14] border-t-transparent rounded-full animate-spin"></span><span>ANALYZING THREAT...</span>`;
 
       const payload = {
         text,
+        country: loc.country,
+        region: loc.region,
+        city: loc.city,
         area: loc.area,
         district: loc.district,
         block: loc.block,
@@ -1901,6 +2298,7 @@
         latitude: liveGeo.lat,
         longitude: liveGeo.lon,
         detected_area: loc.detected_area,
+        language: selectedLanguage,
       };
 
       try {
@@ -1911,14 +2309,14 @@
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || data.error || "Scan request failed");
-
         renderRadarResult(data);
         await refreshHeatmapData();
       } catch (err) {
         alert(`Scan Error: ${err.message}`);
       } finally {
         btn.disabled = false;
-        btn.innerHTML = `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 105.65 5.65a7.5 7.5 0 0010.6 10.6z" /></svg><span>SCAN THREAT &amp; GENERATE TRI-LINGUAL ALERT</span>`;
+        const btnLabel = (activeLocalePack?.ui?.scan_btn) || "SCAN THREAT & GENERATE BILINGUAL ALERT";
+        btn.innerHTML = `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 105.65 5.65a7.5 7.5 0 0010.6 10.6z" /></svg><span>${escapeHtml(btnLabel)}</span>`;
       }
     }
 
@@ -1936,11 +2334,13 @@
       const formData = new FormData();
       formData.append("file", file);
       formData.append("area", loc.area);
-      formData.append("district", loc.district);
-      formData.append("block", loc.block);
-      if (loc.village_ward) {
-        formData.append("village_ward", loc.village_ward);
-      }
+      formData.append("country", loc.country);
+      formData.append("region", loc.region);
+      formData.append("city", loc.city);
+      formData.append("language", selectedLanguage);
+      if (loc.district) formData.append("district", loc.district);
+      if (loc.block) formData.append("block", loc.block);
+      if (loc.village_ward) formData.append("village_ward", loc.village_ward);
       if (liveGeo.lat !== null && liveGeo.lon !== null) {
         formData.append("latitude", String(liveGeo.lat));
         formData.append("longitude", String(liveGeo.lon));
@@ -1948,21 +2348,14 @@
       formData.append("detected_area", loc.detected_area);
 
       try {
-        const res = await fetch("/api/scan-file", {
-          method: "POST",
-          body: formData,
-        });
+        const res = await fetch("/api/scan-file", { method: "POST", body: formData });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || data.error || "File scan failed");
-
         renderRadarResult(data);
         await refreshHeatmapData();
         titleEl.innerHTML = `Scanned: <span class="text-cyancore font-mono">${escapeHtml(file.name)}</span>`;
-        subEl.innerHTML = `Drop another <span class="text-crimsoncore font-mono">.apk</span> or screenshot, or <span class="text-cyancore underline">click to choose file</span>`;
       } catch (err) {
         alert(`File Scan Error: ${err.message}`);
-        titleEl.innerHTML = `Drag &amp; drop <span class="text-crimsoncore font-mono">.apk</span> or screenshot (<span class="text-cyancore font-mono">.png/.jpg/.webp</span>)`;
-        subEl.innerHTML = `or <span class="text-cyancore underline">click to choose file</span> (Max 25 MB &bull; Zero-Execution Sandbox)`;
       } finally {
         dropZone.classList.remove("border-cyancore", "bg-cyancore/5");
       }
@@ -1970,15 +2363,14 @@
 
     async function triggerQuickSiren(category) {
       const templates = {
-        "Digital Arrest Call": "[1-TAP QUICK SIREN] Live Digital Arrest / Fake CBI Police Video Call extortion attempt reported.",
-        "Fake KYC Call": "[1-TAP QUICK SIREN] Live Fake Bank KYC / YONO account suspension phone call reported.",
-        "OTP Fraud": "[1-TAP QUICK SIREN] Live OTP / UPI PIN social engineering scam call reported.",
-        "Electricity Threat Call": "[1-TAP QUICK SIREN] Live Fake TPCODL Electricity Disconnection scam call reported.",
+        "Digital Arrest Call": "[1-TAP QUICK SIREN] Live Digital Arrest / Fake Law Enforcement impersonation extortion call reported.",
+        "Fake KYC Call": "[1-TAP QUICK SIREN] Live Fake Bank KYC / account suspension phone call reported.",
+        "OTP Fraud": "[1-TAP QUICK SIREN] Live OTP / PIN / 2FA social engineering scam call reported.",
+        "Electricity Threat Call": "[1-TAP QUICK SIREN] Live Utility / Electricity Disconnection scam threat call reported.",
       };
       const text = templates[category] || `[1-TAP QUICK SIREN] ${category} scam call reported.`;
       const loc = getSelectedRadarLocation();
       const statusEl = document.getElementById("quickSirenStatus");
-
       statusEl.classList.remove("hidden");
       statusEl.textContent = `Transmitting 1-Tap Siren (${category})...`;
 
@@ -1988,6 +2380,9 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             text,
+            country: loc.country,
+            region: loc.region,
+            city: loc.city,
             area: loc.area,
             district: loc.district,
             block: loc.block,
@@ -1995,15 +2390,15 @@
             latitude: liveGeo.lat,
             longitude: liveGeo.lon,
             detected_area: loc.detected_area,
+            language: selectedLanguage,
             quick_siren: true,
           }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || data.error || "Quick Siren failed");
-
         renderRadarResult(data);
         await refreshHeatmapData();
-        statusEl.textContent = `VERIFIED LIVE GPS SIREN DROPPED: ${data.district || "Odisha"} • ${data.block || data.ward_area} (${Number(data.latitude).toFixed(4)}, ${Number(data.longitude).toFixed(4)})`;
+        statusEl.textContent = `VERIFIED LIVE GPS SIREN LOGGED: ${safeDisplay(data.city || data.ward_area)}, ${safeDisplay(data.country)} (${Number(data.latitude).toFixed(4)}, ${Number(data.longitude).toFixed(4)})`;
       } catch (err) {
         statusEl.textContent = `Siren Error: ${err.message}`;
       }
@@ -2012,15 +2407,9 @@
     function initRadarFileDropZone() {
       const dropZone = document.getElementById("radarFileDropZone");
       const fileInput = document.getElementById("radarFileInput");
-
       dropZone.addEventListener("click", () => fileInput.click());
-      dropZone.addEventListener("dragover", (e) => {
-        e.preventDefault();
-        dropZone.classList.add("border-cyancore", "bg-cyancore/5");
-      });
-      dropZone.addEventListener("dragleave", () => {
-        dropZone.classList.remove("border-cyancore", "bg-cyancore/5");
-      });
+      dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.classList.add("border-cyancore", "bg-cyancore/5"); });
+      dropZone.addEventListener("dragleave", () => { dropZone.classList.remove("border-cyancore", "bg-cyancore/5"); });
       dropZone.addEventListener("drop", (e) => {
         e.preventDefault();
         dropZone.classList.remove("border-cyancore", "bg-cyancore/5");
@@ -2037,110 +2426,75 @@
     async function copyWhatsAppAlert() {
       if (!lastScanResult) return;
       const d = lastScanResult;
+      const g = d.country_guidance || { helpline: "Local Bank Fraud Desk", portal: "National Cyber Authority" };
+      const nativeLabel = safeDisplay(d.selected_language_name || "Native");
       const shareText = [
-        `🛡️ *SALTICOR CYBER ALERT (${d.ward_area})*`,
-        `*Threat:* ${d.scam_type} | *Risk:* ${d.risk_level} (${d.risk_score}%)`,
+        `*SALTICOR CYBER ALERT (${safeDisplay(d.city || d.ward_area)}, ${safeDisplay(d.country)})*`,
+        `Threat: ${safeDisplay(d.scam_type)} | Risk: ${safeDisplay(d.risk_level)} (${d.risk_score}%)`,
         ``,
-        `🟠 *ଓଡ଼ିଆ (Odia):* ${d.warning_odia}`,
+        `[${nativeLabel}]: ${safeDisplay(d.warning_native || d.warning_english)}`,
         ``,
-        `🟡 *हिंदी (Hindi):* ${d.warning_hindi}`,
+        `[English]: ${safeDisplay(d.warning_english)}`,
         ``,
-        `🔵 *English:* ${d.warning_english}`,
-        ``,
-        `📞 Report Cyber Fraud immediately: *1930* | cybercrime.gov.in`,
+        `Report Cyber Fraud: ${g.helpline} | ${g.portal}`,
       ].join("\n");
 
       const labelEl = document.getElementById("copyWhatsappLabel");
       try {
         await navigator.clipboard.writeText(shareText);
-        labelEl.textContent = "Copied! Ready to Paste on WhatsApp";
+        labelEl.textContent = "Copied Bilingual Alert!";
       } catch {
-        // Fallback clipboard copy
-        const ta = document.createElement("textarea");
-        ta.value = shareText;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand("copy");
-        document.body.removeChild(ta);
-        labelEl.textContent = "Copied! Ready to Paste on WhatsApp";
+        labelEl.textContent = "Copy ready";
       }
-      setTimeout(() => {
-        labelEl.textContent = "Copy Alert to Share on WhatsApp";
-      }, 2600);
+      setTimeout(() => { labelEl.textContent = "Copy Alert to Share on WhatsApp"; }, 2600);
     }
 
     function toggleVoiceBroadcast() {
-      if (!lastScanResult) return;
-      if (!("speechSynthesis" in window)) {
-        alert("Browser SpeechSynthesis API is not supported on this device.");
-        return;
-      }
+      if (!lastScanResult || !("speechSynthesis" in window)) return;
       const synth = window.speechSynthesis;
       const labelEl = document.getElementById("listenVoiceLabel");
-
       if (synth.speaking) {
         synth.cancel();
-        labelEl.innerHTML = "&#128266; Listen in Odia / Hindi";
+        labelEl.innerHTML = "&#128266; Listen Alert";
         return;
       }
-
       const voices = synth.getVoices() || [];
-      const odiaVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("or"));
-      const hindiVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("hi"));
-
+      const lang = lastScanResult.selected_language || selectedLanguage || "en";
+      const nativeVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(lang));
       const queue = [];
-      if (odiaVoice && lastScanResult.warning_odia) {
-        const uOdia = new SpeechSynthesisUtterance(lastScanResult.warning_odia);
-        uOdia.voice = odiaVoice;
-        uOdia.lang = odiaVoice.lang;
-        uOdia.rate = 0.95;
-        queue.push(uOdia);
+      if (lastScanResult.warning_native && lang !== "en") {
+        const uNat = new SpeechSynthesisUtterance(safeDisplay(lastScanResult.warning_native));
+        if (nativeVoice) uNat.voice = nativeVoice;
+        uNat.lang = nativeVoice ? nativeVoice.lang : lang;
+        uNat.rate = 0.95;
+        queue.push(uNat);
       }
-      if (lastScanResult.warning_hindi) {
-        const uHindi = new SpeechSynthesisUtterance(lastScanResult.warning_hindi);
-        if (hindiVoice) uHindi.voice = hindiVoice;
-        uHindi.lang = hindiVoice ? hindiVoice.lang : "hi-IN";
-        uHindi.rate = 0.95;
-        queue.push(uHindi);
-      } else if (lastScanResult.warning_english) {
-        const uEn = new SpeechSynthesisUtterance(lastScanResult.warning_english);
-        uEn.lang = "en-IN";
+      if (lastScanResult.warning_english) {
+        const uEn = new SpeechSynthesisUtterance(safeDisplay(lastScanResult.warning_english));
+        uEn.lang = "en-US";
         queue.push(uEn);
       }
-
       if (!queue.length) return;
-      labelEl.innerHTML = "&#9209; Stop Voice Alert";
-      queue[queue.length - 1].onend = () => {
-        labelEl.innerHTML = "&#128266; Listen in Odia / Hindi";
-      };
-      queue[queue.length - 1].onerror = () => {
-        labelEl.innerHTML = "&#128266; Listen in Odia / Hindi";
-      };
+      labelEl.innerHTML = "&#9209; Stop Alert";
+      queue[queue.length - 1].onend = () => { labelEl.innerHTML = "&#128266; Listen Alert"; };
+      queue[queue.length - 1].onerror = () => { labelEl.innerHTML = "&#128266; Listen Alert"; };
       queue.forEach((utt) => synth.speak(utt));
     }
 
     // =========================================================================
-    // TAB 2: GOLDEN-HOUR POLICE & LEGAL TRIAGE
+    // TAB 2: GOLDEN-HOUR TRIAGE
     // =========================================================================
     function initDropZone() {
       const dropZone = document.getElementById("dropZone");
       const fileInput = document.getElementById("triageFileInput");
-
       dropZone.addEventListener("click", () => fileInput.click());
-
-      dropZone.addEventListener("dragover", (e) => {
-        e.preventDefault();
-        dropZone.classList.add("border-cyancore", "bg-cyancore/5");
-      });
-      dropZone.addEventListener("dragleave", () => {
-        dropZone.classList.remove("border-cyancore", "bg-cyancore/5");
-      });
+      dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.classList.add("border-cyancore", "bg-cyancore/5"); });
+      dropZone.addEventListener("dragleave", () => { dropZone.classList.remove("border-cyancore", "bg-cyancore/5"); });
       dropZone.addEventListener("drop", (e) => {
         e.preventDefault();
         dropZone.classList.remove("border-cyancore", "bg-cyancore/5");
         addTriageFiles(Array.from(e.dataTransfer.files || []));
       });
-
       fileInput.addEventListener("change", (e) => {
         addTriageFiles(Array.from(e.target.files || []));
         fileInput.value = "";
@@ -2167,7 +2521,6 @@
       }
       grid.classList.remove("hidden");
       grid.innerHTML = "";
-
       selectedTriageFiles.forEach((file, idx) => {
         const card = document.createElement("div");
         card.className = "relative rounded-lg overflow-hidden border border-slate-700 bg-[#0B0E14] p-1.5";
@@ -2193,14 +2546,18 @@
       const victimName = document.getElementById("triageVictimName").value.trim();
       const victimPhone = document.getElementById("triagePhone").value.trim();
       const bankName = document.getElementById("triageBank").value.trim();
+      const country = document.getElementById("triageCountry")?.value || "India";
+      const currency = document.getElementById("triageCurrency")?.value || "INR";
 
       const formData = new FormData();
       formData.append("victim_name", victimName);
       formData.append("victim_phone", victimPhone);
       formData.append("bank_name", bankName);
+      formData.append("country", country);
+      formData.append("language", selectedLanguage);
+      formData.append("currency", currency);
       selectedTriageFiles.forEach((file) => formData.append("files", file));
 
-      // Show scanning animation
       document.getElementById("triageEmptyState").classList.add("hidden");
       document.getElementById("triageResultCard").classList.add("hidden");
       document.getElementById("triageScanningState").classList.remove("hidden");
@@ -2209,69 +2566,65 @@
       btn.disabled = true;
 
       try {
-        const res = await fetch("/api/triage", {
-          method: "POST",
-          body: formData,
-        });
+        const res = await fetch("/api/triage", { method: "POST", body: formData });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || data.error || "Forensic triage failed");
+        lastTriageResult = data;
 
         document.getElementById("triageScanningState").classList.add("hidden");
         document.getElementById("triageResultCard").classList.remove("hidden");
 
-        document.getElementById("triageCaseBadge").textContent = `DOSSIER #SALTICOR-GH-${String(data.case_id).padStart(4, "0")} • ${data.analysis_source}`;
-        document.getElementById("triageVictimTitle").textContent = `${data.victim_name} (${data.victim_phone}) — ${data.bank_name}`;
-        document.getElementById("triageTotalLost").textContent = `₹ ${Number(data.total_amount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        document.getElementById("triageCaseBadge").textContent = `DOSSIER #SALTICOR-GH-${String(data.case_id).padStart(4, "0")} • ${safeDisplay(data.country)} • ${safeDisplay(data.analysis_source)}`;
+        document.getElementById("triageVictimTitle").textContent = `${safeDisplay(data.victim_name)} (${safeDisplay(data.victim_phone)}) — ${safeDisplay(data.bank_name)}`;
+        document.getElementById("triageTotalLost").textContent = `${safeDisplay(data.currency || "INR")} ${Number(data.total_amount || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-        // Render UTR chips
         const utrBox = document.getElementById("triageUtrList");
         utrBox.innerHTML = "";
         (data.extracted_utr || []).forEach((utr) => {
           const span = document.createElement("span");
           span.className = "px-2.5 py-1 rounded-md bg-cyancore/10 border border-cyancore/35 text-xs font-mono font-bold text-cyancore";
-          span.textContent = utr;
+          span.textContent = safeDisplay(utr);
           utrBox.appendChild(span);
         });
 
-        // Render Scammer UPI chips
         const upiBox = document.getElementById("triageUpiList");
         upiBox.innerHTML = "";
         (data.scammer_upi || []).forEach((upi) => {
           const span = document.createElement("span");
           span.className = "px-2.5 py-1 rounded-md bg-crimsoncore/15 border border-crimsoncore/40 text-xs font-mono font-bold text-rose-300";
-          span.textContent = upi;
+          span.textContent = safeDisplay(upi);
           upiBox.appendChild(span);
         });
 
-        // Visual Money-Trail Timeline
+        const g = data.country_guidance || { helpline: "Bank Fraud Desk", portal: "Cyber Crime Portal", authority: "Cyber Authorities" };
         const timeline = document.getElementById("moneyTrailTimeline");
-        const tsText = (data.transaction_timestamps || []).join(", ") || data.created_at;
-        const utrsText = (data.extracted_utr || []).join(", ");
-        const upisText = (data.scammer_upi || []).join(", ");
+        const tsText = (data.transaction_timestamps || []).map(safeDisplay).join(", ") || formatDisplayTimestamp(data.created_at);
+        const utrsText = (data.extracted_utr || []).map(safeDisplay).join(", ");
+        const upisText = (data.scammer_upi || []).map(safeDisplay).join(", ");
         const timelineNodes = [
           {
             dotColor: "bg-cyancore",
             title: "Originating Victim Account",
-            meta: `${data.bank_name} • Holder: ${data.victim_name}`,
-            desc: `Authorized/social-engineered debit event detected (${tsText}).`,
+            meta: `${safeDisplay(data.bank_name)} • Holder: ${safeDisplay(data.victim_name)}`,
+            desc: `Disputed transfer detected (${tsText}).`,
           },
           {
             dotColor: "bg-ambercore",
-            title: "NPCI / UPI Switch Settlement Layer",
-            meta: `UTR Reference(s): ${utrsText}`,
-            desc: `Total disputed outflow of ₹ ${Number(data.total_amount || 0).toLocaleString("en-IN")} traced across ${selectedTriageFiles.length} evidence screenshot(s).`,
+            title: "Payment Clearing & Settlement Reference",
+            meta: `Reference(s): ${utrsText}`,
+            desc: `Total disputed amount ${safeDisplay(data.currency || "INR")} ${Number(data.total_amount || 0).toLocaleString("en-US")} parsed across ${selectedTriageFiles.length} screenshot(s).`,
           },
           {
             dotColor: "bg-crimsoncore",
             title: "Suspect Beneficiary Handle(s)",
-            meta: `Target UPI(s): ${upisText}`,
-            desc: "Flagged for immediate CFCFRMS debit-freeze & downstream Layer-2 mule account hold.",
+            meta: `Target Handle(s): ${upisText}`,
+            desc: "Flagged for urgent debit-freeze & downstream mule hold.",
           },
           {
             dotColor: "bg-emeraldcore",
-            title: "Section 1930 Golden-Hour Legal Dossier Ready",
-            meta: `Logged (IST): ${data.created_at}`,
-            desc: "Bank Nodal Officer Freeze Request PDF compiled and ready for immediate dispatch.",
+            title: `Golden-Hour Freeze Dossier Ready (${safeDisplay(data.country)})`,
+            meta: `Logged: ${formatDisplayTimestamp(data.created_at)} • ${safeDisplay(g.helpline)}`,
+            desc: `Report to ${safeDisplay(g.authority)} (${safeDisplay(g.portal)}) & submit PDF dossier to bank fraud team.`,
           },
         ];
 
@@ -2288,8 +2641,11 @@
           )
           .join("");
 
-        document.getElementById("triageForensicSummary").textContent = data.incident_summary;
-        document.getElementById("downloadPdfBtn").href = data.pdf_url;
+        document.getElementById("triageForensicSummary").textContent = safeDisplay(data.incident_summary);
+        document.getElementById("triageNativeSummary").textContent = safeDisplay(data.incident_summary_native || data.incident_summary);
+        document.getElementById("triageChecklistEn").innerHTML = (data.checklist_english || []).map((c) => `<li>${escapeHtml(c)}</li>`).join("");
+        document.getElementById("triageChecklistNative").innerHTML = (data.checklist_native || []).map((c) => `<li>${escapeHtml(c)}</li>`).join("");
+        document.getElementById("downloadPdfBtn").href = data.pdf_url || `/api/generate-pdf/${Number(data.case_id)}?lang=${encodeURIComponent(selectedLanguage)}`;
 
         await loadRecentCases();
       } catch (err) {
@@ -2316,14 +2672,14 @@
             (c) => `
           <div class="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-[#0B0E14]/70 border border-slate-800">
             <div>
-              <div class="font-semibold text-slate-200">#${Number(c.id)} &bull; ${escapeHtml(c.victim_name)} <span class="text-slate-500">(${escapeHtml(c.bank_name)})</span></div>
-              <div class="text-[11px] font-mono text-slate-400">UTR: ${escapeHtml(c.extracted_utr)} &bull; Loss: ₹${Number(c.total_amount || 0).toLocaleString("en-IN")}</div>
+              <div class="font-semibold text-slate-200">#${Number(c.id)} &bull; ${escapeHtml(c.victim_name)} <span class="text-slate-500">(${escapeHtml(c.bank_name)} &bull; ${escapeHtml(c.country || "India")})</span></div>
+              <div class="text-[11px] font-mono text-slate-400">Ref: ${escapeHtml(c.extracted_utr)} &bull; ${escapeHtml(c.currency || "INR")} ${Number(c.total_amount || 0).toLocaleString("en-US")}</div>
             </div>
             <div class="flex items-center gap-1.5">
               <a href="/verify/${Number(c.id)}" target="_blank" class="px-2.5 py-1 rounded-lg bg-emeraldcore/15 hover:bg-emeraldcore/25 border border-emeraldcore/40 text-emeraldcore text-[11px] font-mono font-bold">
                 Verify QR
               </a>
-              <a href="/api/generate-pdf/${Number(c.id)}" class="px-3 py-1 rounded-lg bg-crimsoncore/15 hover:bg-crimsoncore/25 border border-crimsoncore/40 text-crimsoncore text-[11px] font-mono font-bold">
+              <a href="/api/generate-pdf/${Number(c.id)}?lang=${encodeURIComponent(selectedLanguage)}" class="px-3 py-1 rounded-lg bg-crimsoncore/15 hover:bg-crimsoncore/25 border border-crimsoncore/40 text-crimsoncore text-[11px] font-mono font-bold">
                 PDF Dossier
               </a>
             </div>
@@ -2337,13 +2693,14 @@
     }
 
     // =========================================================================
-    // TAB 3: LIVE ODISHA SCAM HEATMAP
+    // TAB 3: LIVE GLOBAL SCAM HEATMAP
     // =========================================================================
     function initDistrictMap() {
       if (typeof L === "undefined" || districtMap) return;
       districtMap = L.map("districtMap", {
-        center: odishaGeo.center || [20.9517, 85.0985],
-        zoom: odishaGeo.default_zoom || 7,
+        center: [20.0, 10.0],
+        zoom: 2,
+        worldCopyJump: true,
         zoomControl: true,
       });
 
@@ -2374,10 +2731,51 @@
       renderHeatmapVisuals();
     }
 
-    function focusMapOnArea(lat, lon, zoomLevel = 12) {
-      if (districtMap && lat && lon) {
+    function focusMapOnArea(lat, lon, zoomLevel = 11) {
+      if (districtMap && lat !== undefined && lon !== undefined) {
         districtMap.flyTo([Number(lat), Number(lon)], zoomLevel, { duration: 0.8 });
       }
+    }
+
+    function focusMapOnMyGps() {
+      if (districtMap && liveGeo.lat !== null && liveGeo.lon !== null) {
+        districtMap.flyTo([Number(liveGeo.lat), Number(liveGeo.lon)], 11, { duration: 0.9 });
+      } else {
+        alert("GPS/IP coordinates not acquired yet or blocked.");
+      }
+    }
+
+    function applyMapQuickPreset(preset) {
+      const sel = document.getElementById("heatmapCountryFilter");
+      if (sel) sel.value = preset;
+      onHeatmapCountryChange();
+    }
+
+    function onHeatmapCountryChange() {
+      const val = document.getElementById("heatmapCountryFilter")?.value || "ALL";
+      const distSel = document.getElementById("heatmapDistrictFilter");
+      const badgeEl = document.getElementById("activeDistrictBadge");
+      const metaEl = document.getElementById("mapGridMeta");
+
+      if (val === "ODISHA") {
+        activeCountryFilter = "India";
+        if (distSel) distSel.classList.remove("hidden");
+        activeDistrictFilter = distSel ? distSel.value : "ALL";
+        if (badgeEl) badgeEl.textContent = "Scope: Odisha State Grid (30 Districts)";
+        if (metaEl) metaEl.textContent = "India — Odisha Grid (30 Districts • 314 Blocks)";
+        if (districtMap) districtMap.flyTo(odishaGeo.center || [20.9517, 85.0985], odishaGeo.default_zoom || 7, { duration: 0.9 });
+      } else {
+        activeCountryFilter = val;
+        activeDistrictFilter = "ALL";
+        if (distSel) distSel.classList.add("hidden");
+        if (badgeEl) badgeEl.textContent = val === "ALL" ? "Scope: Global Overview" : `Scope: ${val}`;
+        if (metaEl) metaEl.textContent = "Projection: Global Cyber Grid (WGS84 Worldwide)";
+        const target = COUNTRY_COORDINATES[val === "ALL" ? "Global" : val];
+        if (districtMap && target) {
+          districtMap.flyTo([target[0], target[1]], target[2], { duration: 0.9 });
+        }
+      }
+      refreshHeatmapData();
     }
 
     function onHeatmapDistrictChange() {
@@ -2388,7 +2786,7 @@
         badgeEl.textContent =
           activeDistrictFilter === "ALL"
             ? "Scope: All 30 Odisha Districts"
-            : `Scope: ${activeDistrictFilter} District`;
+            : `Scope: ${activeDistrictFilter} District, India`;
       }
       if (districtMap) {
         if (activeDistrictFilter === "ALL") {
@@ -2442,10 +2840,7 @@
       try {
         const res = await fetch("/api/heatmap/purge", {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-ADMIN-PIN": pin,
-          },
+          headers: { "Content-Type": "application/json", "X-ADMIN-PIN": pin },
           body: JSON.stringify({ pin }),
         });
         const data = await res.json();
@@ -2468,56 +2863,41 @@
       const btn = document.getElementById("syncLiveFeedBtn");
       const labelEl = document.getElementById("syncLiveFeedLabel");
       btn.disabled = true;
-      labelEl.textContent = "Syncing OpenPhish Feeds...";
-
+      labelEl.textContent = "Syncing Global Threat Feeds...";
       try {
         const res = await fetch("/api/sync-live-feeds", { method: "POST" });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || data.error || "Sync failed");
-
+        if (!res.ok) throw new Error(data.detail || "Sync failed");
         const added = Number(data.ingested_count || 0);
-        labelEl.textContent = added > 0 ? `Synced +${added} Live Threats` : `Live Feed Up-to-Date (${data.fetched_count || 0} checked)`;
+        labelEl.textContent = added > 0 ? `Synced +${added} Global Threats` : `Live Feed Up-to-Date (${data.fetched_count || 0} checked)`;
         activeSourceFilter = "ALL";
         applySourceToggleStyles("ALL");
         await refreshHeatmapData();
         await refreshNetworkGraph();
       } catch (err) {
         labelEl.textContent = "Feed Sync Failed (Retry)";
-        console.error("Feed sync error:", err);
       } finally {
         btn.disabled = false;
-        setTimeout(() => {
-          labelEl.innerHTML = "&#128260; Sync Live Threat Feed";
-        }, 3500);
+        setTimeout(() => { labelEl.innerHTML = "&#128260; Sync Live Threat Feed"; }, 3500);
       }
     }
 
     async function clearDemoData() {
       const btn = document.getElementById("clearDemoBtn");
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = "Clearing...";
-      }
-
+      if (btn) { btn.disabled = true; btn.textContent = "Clearing..."; }
       try {
         const res = await fetch("/api/purge-demo", { method: "POST" });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || data.error || "Purge failed");
-
+        if (!res.ok) throw new Error(data.detail || "Purge failed");
         await refreshHeatmapData();
         await refreshNetworkGraph();
-        if (btn) {
-          btn.textContent = `Cleared (${Number(data.purged_count || 0)})`;
-        }
-      } catch (err) {
-        console.error("Clear Demo error:", err);
+        if (btn) btn.textContent = `Cleared (${Number(data.purged_count || 0)})`;
+      } catch {
         if (btn) btn.textContent = "Clear Demo";
       } finally {
         if (btn) {
           btn.disabled = false;
-          setTimeout(() => {
-            btn.textContent = "Clear Demo";
-          }, 2500);
+          setTimeout(() => { btn.textContent = "Clear Demo"; }, 2500);
         }
       }
     }
@@ -2527,30 +2907,22 @@
       isHeatmapFetching = true;
       try {
         const params = new URLSearchParams({ limit: "250" });
-        if (activeSourceFilter === "LIVE_FIELD") {
-          params.set("source", "LIVE_FIELD");
-        }
-        if (activeDistrictFilter && activeDistrictFilter !== "ALL") {
-          params.set("district", activeDistrictFilter);
-        }
+        if (activeSourceFilter === "LIVE_FIELD") params.set("source", "LIVE_FIELD");
+        if (activeCountryFilter && activeCountryFilter !== "ALL") params.set("country", activeCountryFilter);
+        if (activeDistrictFilter && activeDistrictFilter !== "ALL") params.set("district", activeDistrictFilter);
+
         const res = await fetch(`/api/heatmap?${params.toString()}`, { cache: "no-store" });
         const data = await res.json();
         heatmapPayload = data;
 
         const summary = data.summary || {};
-        const total = summary.total_reports || 0;
-        const blocked = (summary.high_risk || 0) + (summary.suspicious || 0);
-        const hotspots = Object.keys(data.area_counts || {}).length;
-
-        document.getElementById("headerTotalScans").textContent = total;
-        document.getElementById("headerThreatsBlocked").textContent = blocked;
-        document.getElementById("headerHotspots").textContent = hotspots;
+        document.getElementById("headerTotalScans").textContent = summary.total_reports || 0;
+        document.getElementById("headerThreatsBlocked").textContent = (summary.high_risk || 0) + (summary.suspicious || 0);
+        document.getElementById("headerHotspots").textContent = Object.keys(data.area_counts || {}).length;
         document.getElementById("liveCountBadge").textContent = summary.live_count || 0;
 
         const liveReports = (data.reports || []).filter((r) => r.source_type === "LIVE_FIELD");
-        const newestLive = liveReports.length
-          ? liveReports.reduce((best, cur) => (Number(cur.id) > Number(best.id) ? cur : best), liveReports[0])
-          : null;
+        const newestLive = liveReports.length ? liveReports.reduce((best, cur) => (Number(cur.id) > Number(best.id) ? cur : best), liveReports[0]) : null;
         const newestLiveId = newestLive ? Number(newestLive.id) : 0;
 
         let newLiveArrived = false;
@@ -2569,10 +2941,8 @@
         if (pendingFlyToReport && districtMap && heatmapPanelActive) {
           const target = pendingFlyToReport;
           pendingFlyToReport = null;
-          districtMap.flyTo([Number(target.latitude), Number(target.longitude)], 14, { duration: 1.0 });
-          if (newLiveArrived) {
-            refreshNetworkGraph();
-          }
+          districtMap.flyTo([Number(target.latitude), Number(target.longitude)], 12, { duration: 1.0 });
+          if (newLiveArrived) refreshNetworkGraph();
         }
       } catch (err) {
         console.error("Failed to fetch heatmap:", err);
@@ -2584,51 +2954,32 @@
     function renderHeatmapVisuals() {
       if (!heatmapPayload) return;
       const reports = heatmapPayload.reports || [];
-      const areaCounts = heatmapPayload.area_counts || {};
+      const filtered = activeRiskFilter === "ALL" ? reports : reports.filter((r) => r.risk_level === activeRiskFilter);
 
-      const filtered =
-        activeRiskFilter === "ALL"
-          ? reports
-          : reports.filter((r) => r.risk_level === activeRiskFilter);
-
-      // 1. Render Pulsing Markers on Leaflet Map
       if (districtMarkersLayer) {
         districtMarkersLayer.clearLayers();
         filtered.forEach((r) => {
           const isLive = r.source_type === "LIVE_FIELD";
           const isFeed = r.source_type === "LIVE_THREAT_FEED";
-          const color =
-            r.risk_level === "HIGH_RISK"
-              ? "#FF2A55"
-              : r.risk_level === "SUSPICIOUS"
-              ? "#FFB020"
-              : "#00E676";
+          const color = r.risk_level === "HIGH_RISK" ? "#FF2A55" : r.risk_level === "SUSPICIOUS" ? "#FFB020" : "#00E676";
 
           const icon = L.divIcon({
             className: "custom-pulse-pin",
             html: isLive
-              ? `
-              <div class="pulse-marker-wrap" style="width:28px;height:28px;">
-                <span class="pulse-ring-live"></span>
-                <span class="pulse-core-live" style="background:${color};"></span>
-              </div>
-              `
-              : `
-              <div class="pulse-marker-wrap">
-                <span class="pulse-ring" style="background:${isFeed ? "#A855F7" : color};"></span>
-                <span class="pulse-core" style="background:${isFeed ? "#A855F7" : color};"></span>
-              </div>
-            `,
+              ? `<div class="pulse-marker-wrap" style="width:28px;height:28px;"><span class="pulse-ring-live"></span><span class="pulse-core-live" style="background:${color};"></span></div>`
+              : `<div class="pulse-marker-wrap"><span class="pulse-ring" style="background:${isFeed ? "#A855F7" : color};"></span><span class="pulse-core" style="background:${isFeed ? "#A855F7" : color};"></span></div>`,
             iconSize: isLive ? [28, 28] : [22, 22],
             iconAnchor: isLive ? [14, 14] : [11, 11],
           });
 
           const sourceBadgeHtml = isLive
-            ? `<span style="display:inline-block;margin-bottom:4px;padding:2px 6px;border-radius:4px;background:rgba(0,210,255,0.18);border:1px solid rgba(0,210,255,0.6);color:#00D2FF;font-size:9px;font-family:JetBrains Mono,monospace;font-weight:700;">VERIFIED LIVE GPS</span>`
+            ? `<span style="display:inline-block;margin-bottom:4px;padding:2px 6px;border-radius:4px;background:rgba(0,210,255,0.18);border:1px solid rgba(0,210,255,0.6);color:#00D2FF;font-size:9px;font-family:JetBrains Mono,monospace;font-weight:700;">VERIFIED LIVE SCAN</span>`
             : isFeed
             ? `<span style="display:inline-block;margin-bottom:4px;padding:2px 6px;border-radius:4px;background:rgba(168,85,247,0.2);border:1px solid rgba(168,85,247,0.6);color:#D8B4FE;font-size:9px;font-family:JetBrains Mono,monospace;font-weight:700;">LIVE THREAT FEED</span>`
-            : `<span style="display:inline-block;margin-bottom:4px;padding:2px 6px;border-radius:4px;background:rgba(148,163,184,0.15);border:1px solid rgba(148,163,184,0.3);color:#94A3B8;font-size:9px;font-family:JetBrains Mono,monospace;">BASELINE ARCHIVE</span>`;
+            : "";
 
+          const locLine = [r.city || r.block || r.ward_area, r.region || r.district, r.country].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(", ");
+          const rawPreview = safeDisplay(r.input_text);
           const popupHtml = `
             <div style="min-width:215px;font-family:Inter,sans-serif;">
               <div>${sourceBadgeHtml}</div>
@@ -2639,136 +2990,74 @@
                 ${escapeHtml(r.scam_type)}
               </div>
               <div style="font-size:11px;color:#94A3B8;margin-bottom:6px;">
-                District: <strong style="color:#00D2FF;">${escapeHtml(r.district || "Odisha")}</strong>
-                ${r.block ? ` &bull; Block: <strong style="color:#E2E8F0;">${escapeHtml(r.block)}</strong>` : ""}
-                ${r.village_ward ? `<br/>Village/Ward: <strong style="color:#A5F3FC;">${escapeHtml(r.village_ward)}</strong>` : ""}
-                <br/>${escapeHtml(r.timestamp)} UTC
+                <strong style="color:#00D2FF;">${escapeHtml(locLine)}</strong>
+                <br/>${escapeHtml(formatDisplayTimestamp(r.timestamp))}
               </div>
               <div style="font-size:11px;color:#CBD5E1;background:#0B0E14;padding:6px 8px;border-radius:6px;border:1px solid #1E293B;">
-                ${escapeHtml(String(r.input_text).slice(0, 140))}${String(r.input_text).length > 140 ? "..." : ""}
+                ${escapeHtml(rawPreview.slice(0, 140))}${rawPreview.length > 140 ? "..." : ""}
               </div>
             </div>
           `;
 
-          L.marker([r.latitude, r.longitude], { icon })
-            .bindPopup(popupHtml)
-            .addTo(districtMarkersLayer);
+          L.marker([r.latitude, r.longitude], { icon }).bindPopup(popupHtml).addTo(districtMarkersLayer);
         });
       }
 
-      // 2. Render State-Wide District / Block / Village Threat Leaderboard
+      // Global Country + City/Region Leaderboard
       const board = document.getElementById("areaLeaderboard");
-      const distRows = heatmapPayload.district_counts || [];
+      const cntryRows = heatmapPayload.country_counts || [];
       const blkRows = heatmapPayload.block_counts || [];
-      const villRows = heatmapPayload.village_counts || [];
       const sectionsHtml = [];
 
-      if (distRows.length) {
-        const maxD = distRows[0].total || 1;
-        sectionsHtml.push(`<div class="text-[10px] font-mono uppercase tracking-wider text-cyancore/80">Top Affected Districts</div>`);
+      if (cntryRows.length) {
+        const maxC = cntryRows[0].total || 1;
+        sectionsHtml.push(`<div class="text-[10px] font-mono uppercase tracking-wider text-cyancore/80">Top Affected Countries</div>`);
         sectionsHtml.push(
-          distRows
-            .slice(0, 6)
-            .map((d) => {
-              const pct = Math.max(8, Math.round((d.total / maxD) * 100));
-              return `
-          <button
-            type="button"
-            onclick="focusMapOnArea(${Number(d.center_lat)}, ${Number(d.center_lon)}, 10)"
-            class="w-full text-left p-2.5 rounded-xl bg-[#0B0E14]/70 hover:bg-[#0B0E14] border border-slate-800 hover:border-cyancore/40 transition cursor-pointer"
-          >
+          cntryRows.slice(0, 8).map((c) => {
+            const pct = Math.max(8, Math.round((c.total / maxC) * 100));
+            return `
+          <button type="button" onclick="focusMapOnArea(${Number(c.center_lat)}, ${Number(c.center_lon)}, 5)" class="w-full text-left p-2.5 rounded-xl bg-[#0B0E14]/70 hover:bg-[#0B0E14] border border-slate-800 hover:border-cyancore/40 transition cursor-pointer">
             <div class="flex items-center justify-between text-xs mb-1">
-              <span class="font-bold text-white">${escapeHtml(d.district)} District</span>
-              <span class="font-mono text-slate-300"><strong class="text-cyancore">${Number(d.total)}</strong> &bull; <span class="text-crimsoncore">${Number(d.high_risk)} high</span></span>
+              <span class="font-bold text-white">${escapeHtml(c.country)}</span>
+              <span class="font-mono text-slate-300"><strong class="text-cyancore">${Number(c.total)}</strong> &bull; <span class="text-crimsoncore">${Number(c.high_risk)} high</span></span>
             </div>
-            <div class="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-              <div class="h-full rounded-full bg-gradient-to-r from-cyancore to-crimsoncore" style="width:${pct}%"></div>
-            </div>
+            <div class="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden"><div class="h-full rounded-full bg-gradient-to-r from-cyancore to-crimsoncore" style="width:${pct}%"></div></div>
           </button>`;
-            })
-            .join("")
+          }).join("")
         );
       }
 
       if (blkRows.length) {
         const maxB = blkRows[0].total || 1;
-        sectionsHtml.push(`<div class="text-[10px] font-mono uppercase tracking-wider text-ambercore/90 pt-1">Top Affected Blocks / Towns</div>`);
+        sectionsHtml.push(`<div class="text-[10px] font-mono uppercase tracking-wider text-ambercore/90 pt-1">Active Cities / Localities</div>`);
         sectionsHtml.push(
-          blkRows
-            .slice(0, 6)
-            .map((b) => {
-              const pct = Math.max(8, Math.round((b.total / maxB) * 100));
-              return `
-          <button
-            type="button"
-            onclick="focusMapOnArea(${Number(b.center_lat)}, ${Number(b.center_lon)}, 12)"
-            class="w-full text-left p-2 rounded-xl bg-[#0B0E14]/65 hover:bg-[#0B0E14] border border-slate-800 hover:border-ambercore/40 transition cursor-pointer"
-          >
+          blkRows.slice(0, 8).map((b) => {
+            const pct = Math.max(8, Math.round((b.total / maxB) * 100));
+            return `
+          <button type="button" onclick="focusMapOnArea(${Number(b.center_lat)}, ${Number(b.center_lon)}, 11)" class="w-full text-left p-2 rounded-xl bg-[#0B0E14]/65 hover:bg-[#0B0E14] border border-slate-800 hover:border-ambercore/40 transition cursor-pointer">
             <div class="flex items-center justify-between text-[11px] mb-1">
-              <span class="font-semibold text-slate-100">${escapeHtml(b.block)} <span class="text-slate-500">(${escapeHtml(b.district)})</span></span>
+              <span class="font-semibold text-slate-100">${escapeHtml(b.block)} <span class="text-slate-500">(${escapeHtml(b.country || b.district)})</span></span>
               <span class="font-mono text-slate-300">${Number(b.total)} scans</span>
             </div>
-            <div class="w-full h-1 rounded-full bg-slate-800 overflow-hidden">
-              <div class="h-full rounded-full bg-ambercore" style="width:${pct}%"></div>
-            </div>
+            <div class="w-full h-1 rounded-full bg-slate-800 overflow-hidden"><div class="h-full rounded-full bg-ambercore" style="width:${pct}%"></div></div>
           </button>`;
-            })
-            .join("")
+          }).join("")
         );
       }
 
-      if (villRows.length) {
-        sectionsHtml.push(`<div class="text-[10px] font-mono uppercase tracking-wider text-emeraldcore/90 pt-1">Active Villages / Wards / PINs</div>`);
-        sectionsHtml.push(
-          villRows
-            .slice(0, 5)
-            .map(
-              (v) => `
-          <button
-            type="button"
-            onclick="focusMapOnArea(${Number(v.center_lat)}, ${Number(v.center_lon)}, 13)"
-            class="w-full text-left px-2.5 py-1.5 rounded-lg bg-[#0B0E14]/60 hover:bg-[#0B0E14] border border-slate-800 flex items-center justify-between text-[11px] cursor-pointer"
-          >
-            <span class="text-slate-200 truncate pr-2">${escapeHtml(v.village_ward)} <span class="text-slate-500">• ${escapeHtml(v.block)}</span></span>
-            <span class="font-mono text-cyancore shrink-0">${Number(v.total)}</span>
-          </button>`
-            )
-            .join("")
-        );
-      }
+      board.innerHTML = sectionsHtml.length ? sectionsHtml.join("") : `<div class="text-xs text-slate-500">No threat detections in current filter view.</div>`;
 
-      board.innerHTML = sectionsHtml.length
-        ? sectionsHtml.join("")
-        : `<div class="text-xs text-slate-500">No district or block detections in current filter view.</div>`;
-
-      // 3. Render Live Scrolling Feed
       document.getElementById("feedCountLabel").textContent = `${filtered.length} events`;
       const feed = document.getElementById("liveScamFeed");
       feed.innerHTML = filtered.length
-        ? filtered
-            .slice(0, 30)
-            .map((r) => {
-              const isLive = r.source_type === "LIVE_FIELD";
-              const isFeed = r.source_type === "LIVE_THREAT_FEED";
-              const borderClass =
-                r.risk_level === "HIGH_RISK"
-                  ? "border-l-crimsoncore"
-                  : r.risk_level === "SUSPICIOUS"
-                  ? "border-l-ambercore"
-                  : "border-l-emeraldcore";
-              const textColor =
-                r.risk_level === "HIGH_RISK"
-                  ? "text-crimsoncore"
-                  : r.risk_level === "SUSPICIOUS"
-                  ? "text-ambercore"
-                  : "text-emeraldcore";
-              const liveBadge = isLive
-                ? `<span class="px-1.5 py-0.5 rounded bg-cyancore/20 text-cyancore border border-cyancore/40 text-[9px]">LIVE GPS</span>`
-                : isFeed
-                ? `<span class="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-400/40 text-[9px]">LIVE FEED</span>`
-                : "";
-              const locStr = [r.district, r.block || r.ward_area, r.village_ward].filter(Boolean).join(" • ");
-              return `
+        ? filtered.slice(0, 30).map((r) => {
+            const isLive = r.source_type === "LIVE_FIELD";
+            const isFeed = r.source_type === "LIVE_THREAT_FEED";
+            const borderClass = r.risk_level === "HIGH_RISK" ? "border-l-crimsoncore" : r.risk_level === "SUSPICIOUS" ? "border-l-ambercore" : "border-l-emeraldcore";
+            const textColor = r.risk_level === "HIGH_RISK" ? "text-crimsoncore" : r.risk_level === "SUSPICIOUS" ? "text-ambercore" : "text-emeraldcore";
+            const liveBadge = isLive ? `<span class="px-1.5 py-0.5 rounded bg-cyancore/20 text-cyancore border border-cyancore/40 text-[9px]">LIVE GPS</span>` : isFeed ? `<span class="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-400/40 text-[9px]">LIVE FEED</span>` : "";
+            const locStr = [r.city || r.block || r.ward_area, r.region || r.district, r.country].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(" • ");
+            return `
           <div class="p-3 rounded-xl bg-[#0B0E14]/75 border border-slate-800 border-l-4 ${borderClass} min-w-0">
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
               <span class="font-bold ${textColor} flex items-center gap-1.5 shrink-0">${escapeHtml(r.risk_level)} (${r.risk_score}%) ${liveBadge}</span>
@@ -2776,129 +3065,71 @@
             </div>
             <div class="text-xs font-semibold text-white mt-1">${escapeHtml(r.scam_type)}</div>
             <p class="text-[11px] text-slate-400 mt-1 line-clamp-2">${escapeHtml(r.input_text)}</p>
-            <div class="text-[10px] font-mono text-slate-500 mt-1.5">${escapeHtml(r.timestamp)} UTC</div>
-          </div>
-        `;
-            })
-            .join("")
-        : `<div class="p-4 rounded-xl bg-[#0B0E14]/70 border border-slate-800 text-xs text-slate-400 text-center">No live GPS scans yet. Run a scan in Tab 1 or send an alert from your Android companion app to plot real-time GPS pins across Odisha.</div>`;
+            <div class="text-[10px] font-mono text-slate-500 mt-1.5">${escapeHtml(formatDisplayTimestamp(r.timestamp))}</div>
+          </div>`;
+          }).join("")
+        : `<div class="p-4 rounded-xl bg-[#0B0E14]/70 border border-slate-800 text-xs text-slate-400 text-center">No live scans logged yet. Run a scan in Tab 1 to plot verified threat pins worldwide.</div>`;
     }
 
     // =========================================================================
-    // SCAM-RING & MULE NETWORK GRAPH (vis-network) & 1-CLICK ADVISORY
+    // THREAT LINK GRAPH & ADVISORY GENERATOR
     // =========================================================================
     async function refreshNetworkGraph() {
       const container = document.getElementById("cyberNetworkGraph");
       const badgeEl = document.getElementById("graphStatsBadge");
       if (!container) return;
-
       try {
         const res = await fetch("/api/network-graph?limit=120");
         const data = await res.json();
         const stats = data.stats || {};
-        badgeEl.textContent = `${stats.total_nodes || 0} nodes • ${stats.total_edges || 0} links • ${stats.upi_nodes || 0} UPIs • ${stats.ip_nodes || 0} IPs`;
-
-        if (typeof vis === "undefined" || !vis.Network) {
-          container.innerHTML = `<div class="p-6 text-xs font-mono text-slate-400">vis-network CDN unavailable offline. API returned ${stats.total_nodes || 0} nodes and ${stats.total_edges || 0} links.</div>`;
-          return;
-        }
+        badgeEl.textContent = `${stats.total_nodes || 0} nodes • ${stats.total_edges || 0} links • ${stats.upi_nodes || 0} Handles • ${stats.ip_nodes || 0} IPs`;
+        if (typeof vis === "undefined" || !vis.Network) return;
 
         const groupStyles = {
-          area: { color: { background: "#062B38", border: "#00D2FF", highlight: { background: "#00D2FF", border: "#FFFFFF" } }, font: { color: "#E0F7FF", size: 13, face: "Inter" }, shape: "dot", size: 22 },
-          scam_type: { color: { background: "#3B2806", border: "#FFB020", highlight: { background: "#FFB020", border: "#FFFFFF" } }, font: { color: "#FEF3C7", size: 12, face: "Inter" }, shape: "diamond", size: 18 },
-          upi: { color: { background: "#3D0A16", border: "#FF2A55", highlight: { background: "#FF2A55", border: "#FFFFFF" } }, font: { color: "#FFE4E6", size: 11, face: "JetBrains Mono" }, shape: "box", size: 16 },
-          ip: { color: { background: "#291242", border: "#A855F7", highlight: { background: "#A855F7", border: "#FFFFFF" } }, font: { color: "#F3E8FF", size: 11, face: "JetBrains Mono" }, shape: "triangle", size: 16 },
-          case: { color: { background: "#05331E", border: "#00E676", highlight: { background: "#00E676", border: "#FFFFFF" } }, font: { color: "#D1FAE5", size: 11, face: "JetBrains Mono" }, shape: "star", size: 20 },
+          area: { color: { background: "#062B38", border: "#00D2FF" }, font: { color: "#E0F7FF", size: 13, face: "Inter" }, shape: "dot", size: 22 },
+          scam_type: { color: { background: "#3B2806", border: "#FFB020" }, font: { color: "#FEF3C7", size: 12, face: "Inter" }, shape: "diamond", size: 18 },
+          upi: { color: { background: "#3D0A16", border: "#FF2A55" }, font: { color: "#FFE4E6", size: 11, face: "JetBrains Mono" }, shape: "box", size: 16 },
+          ip: { color: { background: "#291242", border: "#A855F7" }, font: { color: "#F3E8FF", size: 11, face: "JetBrains Mono" }, shape: "triangle", size: 16 },
+          case: { color: { background: "#05331E", border: "#00E676" }, font: { color: "#D1FAE5", size: 11, face: "JetBrains Mono" }, shape: "star", size: 20 },
         };
-
-        const styledNodes = (data.nodes || []).map((n) => ({
-          ...n,
-          ...(groupStyles[n.group] || {}),
-          shadow: { enabled: true, color: "rgba(0, 210, 255, 0.35)", size: 12 },
+        const styledNodes = (data.nodes || []).map((n) => ({ ...n, ...(groupStyles[n.group] || {}) }));
+        const styledEdges = (data.edges || []).map((e) => ({
+          from: e.from,
+          to: e.to,
+          label: e.label,
+          width: Math.min(4, 1 + Number(e.value || 1) * 0.4),
+          color: { color: e.kind === "ROUTES_TO" || e.kind === "FUNDS_SENT" || e.kind === "HOSTED_ON" ? "#FF2A55" : "#00D2FF", opacity: 0.75 },
+          font: { color: "#94A3B8", size: 9, strokeWidth: 0, face: "JetBrains Mono" },
+          arrows: { to: { enabled: true, scaleFactor: 0.55 } },
+          smooth: { type: "continuous" },
         }));
-
-        const styledEdges = (data.edges || []).map((e) => {
-          const isThreatEdge = e.kind === "ROUTES_TO" || e.kind === "FUNDS_SENT" || e.kind === "HOSTED_ON";
-          return {
-            from: e.from,
-            to: e.to,
-            label: e.label,
-            width: Math.min(4, 1 + Number(e.value || 1) * 0.4),
-            color: { color: isThreatEdge ? "#FF2A55" : "#00D2FF", opacity: 0.75, highlight: "#FFFFFF" },
-            font: { color: "#94A3B8", size: 9, strokeWidth: 0, face: "JetBrains Mono" },
-            arrows: { to: { enabled: true, scaleFactor: 0.55 } },
-            smooth: { type: "continuous" },
-          };
-        });
-
-        const options = {
-          physics: {
-            stabilization: { iterations: 120 },
-            barnesHut: { gravitationalConstant: -3800, springLength: 135, springConstant: 0.04 },
-          },
-          interaction: { hover: true, tooltipDelay: 120, navigationButtons: false },
-        };
-
-        if (visNetworkInstance) {
-          visNetworkInstance.setData({ nodes: styledNodes, edges: styledEdges });
-        } else {
-          visNetworkInstance = new vis.Network(container, { nodes: styledNodes, edges: styledEdges }, options);
-        }
+        const options = { physics: { stabilization: { iterations: 100 }, barnesHut: { gravitationalConstant: -3600, springLength: 130 } }, interaction: { hover: true } };
+        if (visNetworkInstance) visNetworkInstance.setData({ nodes: styledNodes, edges: styledEdges });
+        else visNetworkInstance = new vis.Network(container, { nodes: styledNodes, edges: styledEdges }, options);
       } catch (err) {
         badgeEl.textContent = "Graph load error";
-        console.error("Network graph error:", err);
       }
     }
 
     function generateDistrictAdvisory() {
-      const payload = heatmapPayload || { summary: {}, area_counts: {}, district_counts: [], block_counts: [], top_scam_types: [] };
-      const selectedDistrict = activeDistrictFilter && activeDistrictFilter !== "ALL"
-        ? activeDistrictFilter
-        : (payload.district_counts && payload.district_counts.length ? `${payload.district_counts[0].district} & Across Odisha` : "All 30 Odisha Districts");
-      const sortedBlocks = payload.block_counts || [];
-      const sortedAreas = Object.values(payload.area_counts || {}).sort((a, b) => (b.high_risk - a.high_risk) || (b.total - a.total));
-      const hotspot = sortedBlocks.length
-        ? `${sortedBlocks[0].block} (${sortedBlocks[0].district})`
-        : sortedAreas.length
-        ? sortedAreas[0].ward_area
-        : selectedDistrict;
-      const hotspotCount = sortedBlocks.length
-        ? sortedBlocks[0].total
-        : sortedAreas.length
-        ? sortedAreas[0].total
-        : 0;
-      const topScam = (payload.top_scam_types && payload.top_scam_types.length)
-        ? payload.top_scam_types[0].scam_type
-        : "Fake RTO Challan APK / Digital Arrest";
-      const topScamCount = (payload.top_scam_types && payload.top_scam_types.length)
-        ? payload.top_scam_types[0].count
-        : 0;
-      const dateStr = new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+      const payload = heatmapPayload || { country_counts: [], top_scam_types: [] };
+      const scopeLabel = activeCountryFilter && activeCountryFilter !== "ALL" ? activeCountryFilter : "Global Overview";
+      const topScam = payload.top_scam_types?.[0]?.scam_type || "Phishing / Fake APK / Impersonation Fraud";
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const isIndia = scopeLabel.toLowerCase().includes("india") || activeDistrictFilter !== "ALL";
+      const helplineNote = isIndia ? "Dial 1930 / file at cybercrime.gov.in (India)" : "Contact your bank 24x7 Fraud Desk & National Cyber Authority immediately";
 
       generatedAdvisoryText = [
-        `🚨 *ODISHA STATE CYBER DEFENSE ALERT (${dateStr})*`,
-        `*SALTICOR Command Center | ${selectedDistrict}*`,
+        `SALTICOR CYBER DEFENSE ADVISORY (${dateStr} UTC)`,
+        `Jurisdiction: ${scopeLabel}`,
+        `Primary Threat Trend: ${topScam}`,
         ``,
-        `📍 *Jurisdiction Scope:* ${selectedDistrict}`,
-        `🎯 *Primary Hotspot:* ${hotspot}${hotspotCount ? ` (${hotspotCount} threat alerts logged)` : ""}`,
-        `⚠️ *Top Fraud Trend:* ${topScam}${topScamCount ? ` (${topScamCount} recent detections)` : ""}`,
-        ``,
-        `🟠 *ଓଡ଼ିଆ ଜନସଚେତନତା ବାର୍ତ୍ତା (ODIA PUBLIC ADVISORY):*`,
-        `${selectedDistrict} ଏବଂ ${hotspot} ଅଞ୍ଚଳରେ ବର୍ତ୍ତମାନ "${topScam}" ଜନିତ ସାଇବର ଠକେଇ ବୃଦ୍ଧି ପାଇଛି।`,
-        `• WhatsApp କିମ୍ବା SMS ରେ ଆସୁଥିବା କୌଣସି ଅଜଣା .apk ଫାଇଲ୍ (ଯଥା RTO Challan / Subhadra / KYC APK) ଇନଷ୍ଟଲ୍ କରନ୍ତୁ ନାହିଁ।`,
-        `• ପୋଲିସ, CBI କିମ୍ବା TRAI ନାମରେ ଆସୁଥିବା ଭିଡିଓ କଲ୍ ('Digital Arrest') କୁ ବିଶ୍ୱାସ କରନ୍ତୁ ନାହିଁ କିମ୍ବା ଟଙ୍କା ପଠାନ୍ତୁ ନାହିଁ।`,
-        `• ଠକେଇର ଶିକାର ହେଲେ ତୁରନ୍ତ ସୁବର୍ଣ୍ଣ ଘଣ୍ଟା (Golden Hour) ମଧ୍ୟରେ ଜାତୀୟ ସାଇବର ହେଲ୍ପଲାଇନ୍ *୧୯୩୦ (1930)* କୁ କଲ୍ କରନ୍ତୁ କିମ୍ବା cybercrime.gov.in ରେ ଅଭିଯୋଗ କରନ୍ତୁ।`,
-        ``,
-        `🔵 *ENGLISH OFFICIAL ADVISORY (STATE / DISTRICT POLICE BROADCAST):*`,
-        `Citizens across ${selectedDistrict} (especially ${hotspot} & adjoining Gram Panchayats/ULBs) are cautioned against a surge in "${topScam}" scams.`,
-        `1. Never install unverified .apk files sent via WhatsApp/SMS claiming to be RTO e-Challans, bank KYC updates, or welfare schemes.`,
-        `2. Law enforcement agencies (Police/CBI/Customs/RBI) NEVER conduct 'Digital Arrests' or demand verification deposits via video calls.`,
-        `3. In case of unauthorized UPI/bank debit, immediately report within the Golden Hour by dialing *1930* or filing at https://cybercrime.gov.in with UTR numbers.`,
-        ``,
-        `— Issued via SALTICOR State Cyber Defense Grid (30 Districts • 314 Blocks, Odisha)`,
+        `1. Never click unverified links, install unknown .apk files, or share OTPs/PINs/seed phrases.`,
+        `2. Banks and law enforcement NEVER perform 'Digital Arrests' or request verification transfers via calls.`,
+        `3. Urgent Fraud Action: ${helplineNote}.`,
       ].join("\n");
 
-      document.getElementById("advisoryTitle").textContent = `Official Broadcast: ${topScam} (${selectedDistrict})`;
+      document.getElementById("advisoryTitle").textContent = `Official Advisory: ${topScam} (${scopeLabel})`;
       document.getElementById("advisoryPreviewText").textContent = generatedAdvisoryText;
       document.getElementById("advisoryPanel").classList.remove("hidden");
     }
@@ -2906,28 +3137,14 @@
     async function copyDistrictAdvisory() {
       if (!generatedAdvisoryText) generateDistrictAdvisory();
       const labelEl = document.getElementById("copyAdvisoryLabel");
-      try {
-        await navigator.clipboard.writeText(generatedAdvisoryText);
-        labelEl.textContent = "Copied Official Advisory!";
-      } catch {
-        const ta = document.createElement("textarea");
-        ta.value = generatedAdvisoryText;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand("copy");
-        document.body.removeChild(ta);
-        labelEl.textContent = "Copied Official Advisory!";
-      }
-      setTimeout(() => {
-        labelEl.textContent = "Copy Official Advisory (Odia + EN)";
-      }, 2500);
+      try { await navigator.clipboard.writeText(generatedAdvisoryText); } catch {}
+      labelEl.textContent = "Copied Advisory!";
+      setTimeout(() => { labelEl.textContent = "Copy Official Advisory"; }, 2500);
     }
 
     function startHeatmapPolling() {
       if (heatmapPollTimer) clearInterval(heatmapPollTimer);
-      heatmapPollTimer = setInterval(() => {
-        refreshHeatmapData();
-      }, 8000);
+      heatmapPollTimer = setInterval(() => refreshHeatmapData(), 8000);
     }
 
     // =========================================================================
@@ -2939,6 +3156,7 @@
       document.getElementById("purgePinForm").addEventListener("submit", handlePurgeSubmit);
       initRadarFileDropZone();
       initDropZone();
+      await changeGlobalLanguage(selectedLanguage);
       await loadOdishaGeoDataset();
       initLiveGeolocation();
       refreshHeatmapData();

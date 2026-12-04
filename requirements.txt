@@ -11,3 +11,5 @@ qrcode[pil]
 slowapi
 uharfbuzz
 tzdata
+sqlalchemy
+psycopg2-binary
