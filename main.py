@@ -949,6 +949,15 @@ def serve_sitemap_xml() -> Response:
     return Response(content=sitemap_content, media_type="application/xml; charset=utf-8")
 
 
+@app.get("/google1c9b74b6469ee0c4.html", include_in_schema=False)
+def serve_google_site_verification() -> FileResponse:
+    """Serve Google Search Console HTML verification file at the site root."""
+    verify_path = STATIC_DIR / "google1c9b74b6469ee0c4.html"
+    if not verify_path.exists():
+        raise HTTPException(status_code=404, detail="Verification file not found.")
+    return FileResponse(str(verify_path), media_type="text/html; charset=utf-8")
+
+
 @app.get("/", include_in_schema=False)
 def serve_frontend() -> FileResponse:
     """Serve the SALTICOR Command Center frontend from /static/index.html."""
