@@ -922,6 +922,33 @@ STATIC_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
+@app.get("/robots.txt", include_in_schema=False)
+def serve_robots_txt() -> Response:
+    """Serve robots.txt permitting search crawlers and advertising sitemap.xml."""
+    robots_content = (
+        "User-agent: *\n"
+        "Allow: /\n\n"
+        "Sitemap: https://salticor-command-center.onrender.com/sitemap.xml\n"
+    )
+    return Response(content=robots_content, media_type="text/plain; charset=utf-8")
+
+
+@app.get("/sitemap.xml", include_in_schema=False)
+def serve_sitemap_xml() -> Response:
+    """Serve valid sitemap.xml for Google Search indexing."""
+    sitemap_content = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        "  <url>\n"
+        "    <loc>https://salticor-command-center.onrender.com/</loc>\n"
+        "    <changefreq>daily</changefreq>\n"
+        "    <priority>1.0</priority>\n"
+        "  </url>\n"
+        "</urlset>\n"
+    )
+    return Response(content=sitemap_content, media_type="application/xml; charset=utf-8")
+
+
 @app.get("/", include_in_schema=False)
 def serve_frontend() -> FileResponse:
     """Serve the SALTICOR Command Center frontend from /static/index.html."""
