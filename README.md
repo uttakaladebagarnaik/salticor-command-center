@@ -61,9 +61,9 @@ Following field-oriented development tailored to Odisha's district threat patter
                 |      |-- Offline Regex & APK ZIP Safety Analyzer (Zip-Bomb & Size Checks)
                 |      |-- WHOIS / DNS / TLS Socket Telemetry + Country Helpline Context
                 |
-                +--> Persistent Storage Layer (database.py -> SQLAlchemy)
-                |      |-- Cloud PostgreSQL via DATABASE_URL (Render Redeploy Persistent)
-                |      |-- Automatic Local SQLite Fallback (salticor.db) + ON CONFLICT DO NOTHING
+                +--> Lightweight Storage Layer (database.py)
+                |      |-- Zero External DB Requirement (Never crashes on missing DB)
+                |      |-- Thread-Safe In-Memory Store + Optional Local JSON Fallback
                 |
                 +--> Bilingual Forensic PDF Engine (pdf_generator.py + verify route)
                        |-- fpdf2 + uharfbuzz (Bundled NotoSans Fonts for 14 Scripts)
@@ -72,24 +72,10 @@ Following field-oriented development tailored to Odisha's district threat patter
 
 | Layer | Technologies & Implementation |
 | :--- | :--- |
-| **Backend & Database** | Python 3.11+, **FastAPI**, **Uvicorn**, **SQLAlchemy + psycopg2-binary** (`DATABASE_URL` cloud **PostgreSQL** with `CREATE TABLE IF NOT EXISTS` & `ON CONFLICT DO NOTHING`, plus automatic **SQLite** local fallback), **slowapi** rate limiting, **`html.escape`** XSS guards, `python-whois`, `tzdata` |
+| **Backend & Storage** | Python 3.11+, **FastAPI**, **Uvicorn**, lightweight thread-safe in-memory + optional local JSON persistence ([`database.py`](database.py)), **slowapi** rate limiting, **`html.escape`** XSS guards, `python-whois`, `tzdata` |
 | **Frontend Console** | Vanilla HTML5/JS single-page interface ([`static/index.html`](static/index.html)), **Tailwind CSS** (obsidian `#0B0E14` / electric cyan `#00D2FF`), **Leaflet** Global Overview & MarkerCluster map, **`vis-network`** threat link graph, OpenStreetMap Nominatim + IP geolocation fallback |
 | **i18n, OCR & PDF Engine** | Modular [`locales/`](locales/) packs (`en`, `or`, `hi`, `ta`, `te`, `mr`, `bn`, `gu`, `kn`, `ml`, `es`, `fr`, `ar`, `de`), Google GenAI SDK (`google-genai`, `gemini-2.5-flash` + offline regex fallback), **`fpdf2`** + **`uharfbuzz`** + static `NotoSans` regional fonts ([`fonts/`](fonts/)), **`qrcode[pil]`** |
-| **Cloud Deployment** | **Render.com** Free Web Service tier configured via [`render.yaml`](render.yaml) (`uvicorn main:app --host 0.0.0.0 --port $PORT`, health probe at `/api/health`) paired with persistent PostgreSQL (`DATABASE_URL`) |
-
----
-
-## Persistent Cloud Database (`DATABASE_URL`)
-
-Render's ephemeral container disk resets on every `git push` or service restart. To preserve scam reports, heatmap telemetry, and Golden-Hour triage cases across redeployments:
-
-1. Create a free PostgreSQL database in Render (or Neon / Supabase / Railway).
-2. Add the environment variable in Render Dashboard -> **Environment**:
-   ```env
-   DATABASE_URL=postgresql://user:password@host:5432/dbname
-   ```
-3. On boot, `init_db()` automatically normalizes `postgres://` URLs, runs `CREATE TABLE IF NOT EXISTS` for `scam_reports` and `triage_cases`, applies non-destructive column migrations, and seeds Case `#1` idempotently using `ON CONFLICT (id) DO NOTHING`.
-4. When `DATABASE_URL` is omitted locally, SALTICOR falls back seamlessly to local SQLite (`salticor.db`).
+| **Cloud Deployment** | **Render.com** Free Web Service tier configured via [`render.yaml`](render.yaml) (`uvicorn main:app --host 0.0.0.0 --port $PORT`, health probe at `/api/health`) |
 
 ---
 
@@ -133,17 +119,17 @@ Render's ephemeral container disk resets on every `git push` or service restart.
 
 4. **Configure environment variables**
 
-   Copy [`.env.example`](.env.example) to `.env` and populate your keys (never commit `.env` or `salticor.db`):
+   Copy [`.env.example`](.env.example) to `.env` and populate your keys (never commit `.env` or `salticor_data.json`):
 
    ```bash
    cp .env.example .env
    ```
 
    ```env
-   # Optional: Cloud PostgreSQL URL (omit locally to auto-use SQLite salticor.db)
-   DATABASE_URL=postgresql://user:password@host:5432/salticor
    GEMINI_API_KEY=your_api_key_here
    ADMIN_PIN=2026
+   # Optional custom JSON data file path:
+   # SALTICOR_DATA_PATH=salticor_data.json
    ```
 
 5. **Launch the local Command Center**

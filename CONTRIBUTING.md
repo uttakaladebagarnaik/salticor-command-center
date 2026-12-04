@@ -23,10 +23,10 @@ Thank you for helping strengthen **SALTICOR Command Center** — an open-source 
 To keep the platform production-safe on low-memory cloud tiers (Render Free Web Service) and hardened against abuse:
 
 1. **Preserve Core Contracts:** Keep existing endpoints intact without breaking schemas: `/api/scan`, `/api/scan-file`, `/api/triage`, `/api/generate-pdf/{case_id}`, and `/verify/{case_id}`.
-2. **Strict Input & SQL Discipline:**
-   - Use parameterized `?` placeholders for every SQLite query in `database.py`.
+2. **Strict Input & Serialization Discipline:**
+   - Keep structured queries clean and type-safe in `database.py` with graceful error handling around file I/O.
    - Escape user-controlled text (`html.escape`) and enforce payload size limits before persistence or HTML rendering.
-3. **Never Commit Secrets or Local State:** Verify `.env` and `salticor.db` remain excluded via `.gitignore` before pushing.
+3. **Never Commit Secrets or Local State:** Verify `.env` and `salticor_data.json` remain excluded via `.gitignore` before pushing.
 4. **Stay Free-Tier Lean:** Avoid heavy dependencies, unbounded background loops, or seeding synthetic demo rows at server startup (`scam_reports` must boot empty).
 5. **Preserve Offline Fallback:** Any AI/OCR enhancement must continue falling back cleanly to deterministic parsing when `GEMINI_API_KEY` is absent or rate-limited.
 

@@ -1,22 +1,23 @@
-"""Dual-mode persistence layer (PostgreSQL via DATABASE_URL + local SQLite fallback) for SALTICOR Command Center."""
+"""Lightweight in-memory + optional local JSON persistence layer for SALTICOR Command Center."""
 
 from __future__ import annotations
 
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
 import hashlib
 import html
 import json
+import logging
 import os
+from pathlib import Path
 import random
 import re
-from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
-from typing import Any, Generator
+import tempfile
+import threading
+from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import create_engine, text
-from sqlalchemy.engine import Connection, Engine
-from sqlalchemy.pool import StaticPool
+logger = logging.getLogger("salticor.storage")
 
 try:
     IST_TZ = ZoneInfo("Asia/Kolkata")
@@ -26,27 +27,35 @@ except Exception:
 BASE_DIR = Path(__file__).resolve().parent
 ODISHA_GEO_PATH = BASE_DIR / "odisha_geo.json"
 
+_FALLBACK_ODISHA_GEO: dict[str, Any] = {
+    "state": "Odisha",
+    "center": [20.9517, 85.0985],
+    "default_zoom": 7,
+    "total_districts": 1,
+    "total_blocks": 6,
+    "districts": [
+        {
+            "name": "Cuttack",
+            "headquarters": "Cuttack",
+            "center": [20.4625, 85.883],
+            "blocks": ["Athagarh", "Banki", "Salipur", "Niali", "Tangi-Choudwar", "Cuttack Sadar"],
+            "towns": ["Cuttack Municipal Corp (CMC)", "Choudwar Municipality"],
+        }
+    ],
+}
+
 
 def _load_odisha_geo_dataset() -> dict[str, Any]:
     """Load the state-wide 30-district, 314-block Odisha geographic dataset cleanly."""
     if not ODISHA_GEO_PATH.exists():
-        return {
-            "state": "Odisha",
-            "center": [20.9517, 85.0985],
-            "default_zoom": 7,
-            "total_districts": 1,
-            "total_blocks": 6,
-            "districts": [
-                {
-                    "name": "Cuttack",
-                    "headquarters": "Cuttack",
-                    "center": [20.4625, 85.883],
-                    "blocks": ["Athagarh", "Banki", "Salipur", "Niali", "Tangi-Choudwar", "Cuttack Sadar"],
-                    "towns": ["Cuttack Municipal Corp (CMC)", "Choudwar Municipality"],
-                }
-            ],
-        }
-    return json.loads(ODISHA_GEO_PATH.read_text(encoding="utf-8"))
+        return _FALLBACK_ODISHA_GEO
+    try:
+        parsed = json.loads(ODISHA_GEO_PATH.read_text(encoding="utf-8"))
+        if isinstance(parsed, dict) and isinstance(parsed.get("districts"), list):
+            return parsed
+    except Exception as exc:
+        logger.warning("Failed to parse %s (%s); using built-in Odisha fallback.", ODISHA_GEO_PATH, exc)
+    return _FALLBACK_ODISHA_GEO
 
 
 _ODISHA_GEO_CACHE: dict[str, Any] = _load_odisha_geo_dataset()
@@ -176,87 +185,229 @@ _SUB_CLUSTERS: dict[str, list[tuple[float, float]]] = {
 }
 
 # ---------------------------------------------------------------------------
-# Dual SQLAlchemy Engine (PostgreSQL via DATABASE_URL + SQLite Fallback)
+# Thread-Safe In-Memory Store + Optional Local JSON Persistence
 # ---------------------------------------------------------------------------
 
-_ENGINE_CACHE: Engine | None = None
-_ENGINE_KEY: tuple[str, str] | None = None
-_IS_POSTGRES_CACHE: bool = False
+_STORE_LOCK = threading.RLock()
+_STORE_INITIALIZED: bool = False
+_STORE_PATH: Path | None = None
+_LAST_DISK_READ_OK: bool = True
+_LAST_DISK_WRITE_OK: bool = True
+_SCAM_REPORTS: list[dict[str, Any]] = []
+_TRIAGE_CASES: list[dict[str, Any]] = []
+_NEXT_REPORT_ID: int = 1
+_NEXT_CASE_ID: int = 1
 
 
-def _normalize_postgres_url(raw_url: str) -> str:
-    url = raw_url.strip()
-    if url.startswith("postgres://"):
-        return "postgresql+psycopg2://" + url[len("postgres://") :]
-    if url.startswith("postgresql://"):
-        return "postgresql+psycopg2://" + url[len("postgresql://") :]
-    return url
+def _safe_int(value: Any, default: int = 0) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
 
 
-def reset_db_engine() -> None:
-    """Dispose cached engine so tests/env changes take effect cleanly."""
-    global _ENGINE_CACHE, _ENGINE_KEY, _IS_POSTGRES_CACHE
-    if _ENGINE_CACHE is not None:
-        _ENGINE_CACHE.dispose()
-    _ENGINE_CACHE = None
-    _ENGINE_KEY = None
-    _IS_POSTGRES_CACHE = False
+def _safe_float(value: Any, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
 
 
-def _get_engine_and_dialect() -> tuple[Engine, bool]:
-    """Return cached SQLAlchemy Engine and whether PostgreSQL is active."""
-    global _ENGINE_CACHE, _ENGINE_KEY, _IS_POSTGRES_CACHE
-    db_url = os.getenv("DATABASE_URL", "").strip()
-    sqlite_path = os.getenv("SALTICOR_DB_PATH", str(BASE_DIR / "salticor.db")).strip()
-    cache_key = (db_url, sqlite_path)
-
-    if _ENGINE_CACHE is not None and _ENGINE_KEY == cache_key:
-        return _ENGINE_CACHE, _IS_POSTGRES_CACHE
-
-    if _ENGINE_CACHE is not None:
-        _ENGINE_CACHE.dispose()
-
-    if db_url:
-        normalized = _normalize_postgres_url(db_url)
-        is_pg = normalized.startswith("postgresql")
-        kwargs: dict[str, Any] = {"pool_pre_ping": True, "pool_recycle": 300}
-        if normalized.startswith("sqlite"):
-            kwargs = {
-                "connect_args": {"check_same_thread": False, "timeout": 15.0},
-                "poolclass": StaticPool,
-            }
-        engine = create_engine(normalized, **kwargs)
-    else:
-        db_file = Path(sqlite_path)
-        db_file.parent.mkdir(parents=True, exist_ok=True)
-        is_pg = False
-        engine = create_engine(
-            f"sqlite:///{db_file.as_posix()}",
-            connect_args={"check_same_thread": False, "timeout": 15.0},
-            poolclass=StaticPool,
-        )
-
-    _ENGINE_CACHE = engine
-    _ENGINE_KEY = cache_key
-    _IS_POSTGRES_CACHE = is_pg
-    return engine, is_pg
+def _get_store_path() -> Path:
+    """Resolve optional local JSON file path without requiring external DB config."""
+    raw = (os.getenv("SALTICOR_DATA_PATH") or "").strip()
+    if raw:
+        return Path(raw)
+    return BASE_DIR / "salticor_data.json"
 
 
-def get_storage_backend_info() -> dict[str, Any]:
-    """Report active database driver cleanly for health checks and telemetry."""
-    _, is_pg = _get_engine_and_dialect()
+def _build_demo_triage_case() -> dict[str, Any]:
+    """Return baseline Golden-Hour sample Case #1 so /verify/1 and PDF demos remain valid."""
     return {
-        "engine": "postgresql" if is_pg else "sqlite",
-        "persistent_cloud_db": is_pg,
+        "id": 1,
+        "victim_name": "Ramesh Chandra Behera",
+        "victim_phone": "9437128490",
+        "extracted_utr": "432819402815, 432819408841",
+        "scammer_upi": "echallan.odisha@ybl, cbi.verify09@okaxis",
+        "total_amount": 48500.0,
+        "bank_name": "State Bank of India (Athagarh Main Branch)",
+        "incident_summary": (
+            "Golden-Hour UPI fraud complaint reported from Athagarh Division. "
+            "Victim received a fraudulent OD-RTO e-Challan APK trap followed by an impersonation call, "
+            "resulting in two rapid UPI transfers totaling Rs. 48,500.00 to suspect handles "
+            "echallan.odisha@ybl and cbi.verify09@okaxis. Immediate Section 1930 NCRP freeze "
+            "and downstream Layer-2 lien marking requested."
+        ),
+        "created_at": datetime.now(IST_TZ).strftime("%Y-%m-%d %H:%M:%S IST"),
+        "country": "India",
+        "language": "or",
+        "currency": "INR",
+        "transaction_timestamps": "",
+        "incident_summary_native": "",
     }
 
 
-@contextmanager
-def get_db() -> Generator[Connection, None, None]:
-    """Yield an active transactional SQLAlchemy Connection."""
-    engine, _ = _get_engine_and_dialect()
-    with engine.begin() as conn:
-        yield conn
+def _normalize_loaded_report(item: dict[str, Any], fallback_id: int) -> dict[str, Any]:
+    rid = _safe_int(item.get("id"), fallback_id)
+    if rid <= 0:
+        rid = fallback_id
+    return {
+        "id": rid,
+        "input_text": str(item.get("input_text") or ""),
+        "risk_score": _safe_int(item.get("risk_score"), 0),
+        "risk_level": str(item.get("risk_level") or "SAFE"),
+        "scam_type": str(item.get("scam_type") or "Suspicious Activity"),
+        "ward_area": str(item.get("ward_area") or "Global"),
+        "country": str(item.get("country") or "Global"),
+        "region": str(item.get("region") or ""),
+        "city": str(item.get("city") or ""),
+        "language": str(item.get("language") or "en"),
+        "district": str(item.get("district") or ""),
+        "block": str(item.get("block") or ""),
+        "village_ward": str(item.get("village_ward") or ""),
+        "latitude": _safe_float(item.get("latitude"), 20.0),
+        "longitude": _safe_float(item.get("longitude"), 10.0),
+        "timestamp": str(item.get("timestamp") or ""),
+        "source_type": str(item.get("source_type") or "LIVE_FIELD"),
+        "resolved_ip": item.get("resolved_ip"),
+    }
+
+
+def _normalize_loaded_case(item: dict[str, Any], fallback_id: int) -> dict[str, Any]:
+    cid = _safe_int(item.get("id"), fallback_id)
+    if cid <= 0:
+        cid = fallback_id
+    return {
+        "id": cid,
+        "victim_name": str(item.get("victim_name") or ""),
+        "victim_phone": str(item.get("victim_phone") or ""),
+        "extracted_utr": str(item.get("extracted_utr") or ""),
+        "scammer_upi": str(item.get("scammer_upi") or ""),
+        "total_amount": _safe_float(item.get("total_amount"), 0.0),
+        "bank_name": str(item.get("bank_name") or ""),
+        "incident_summary": str(item.get("incident_summary") or ""),
+        "created_at": str(item.get("created_at") or ""),
+        "country": str(item.get("country") or "India"),
+        "language": str(item.get("language") or "en"),
+        "currency": str(item.get("currency") or "INR"),
+        "transaction_timestamps": str(item.get("transaction_timestamps") or ""),
+        "incident_summary_native": str(item.get("incident_summary_native") or ""),
+    }
+
+
+def _persist_store_locked() -> bool:
+    """Persist active records atomically to local JSON; stay cleanly in-memory on any I/O failure."""
+    global _LAST_DISK_WRITE_OK
+    target_path = _STORE_PATH or _get_store_path()
+    snapshot = {
+        "version": 1,
+        "scam_reports": _SCAM_REPORTS,
+        "triage_cases": _TRIAGE_CASES,
+    }
+    tmp_path: Path | None = None
+    try:
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=f".{target_path.stem}_",
+            suffix=".tmp",
+            dir=str(target_path.parent),
+        )
+        tmp_path = Path(tmp_name)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(snapshot, fh, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, target_path)
+        _LAST_DISK_WRITE_OK = True
+        return True
+    except Exception as exc:
+        logger.warning("Optional local JSON write skipped (%s); retaining data safely in memory.", exc)
+        _LAST_DISK_WRITE_OK = False
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except Exception:
+                pass
+        return False
+
+
+def _ensure_store() -> None:
+    """Initialize in-memory store (and read optional JSON file if present) idempotently."""
+    global _STORE_INITIALIZED, _STORE_PATH, _LAST_DISK_READ_OK
+    global _SCAM_REPORTS, _TRIAGE_CASES, _NEXT_REPORT_ID, _NEXT_CASE_ID
+
+    with _STORE_LOCK:
+        target_path = _get_store_path()
+        if _STORE_INITIALIZED and _STORE_PATH == target_path:
+            return
+
+        loaded_reports: list[dict[str, Any]] = []
+        loaded_cases: list[dict[str, Any]] = []
+        _LAST_DISK_READ_OK = True
+
+        if target_path.exists():
+            try:
+                raw_text = target_path.read_text(encoding="utf-8")
+                payload = json.loads(raw_text) if raw_text.strip() else {}
+                if isinstance(payload, dict):
+                    raw_rep = payload.get("scam_reports")
+                    if isinstance(raw_rep, list):
+                        for idx, entry in enumerate(raw_rep, start=1):
+                            if isinstance(entry, dict):
+                                loaded_reports.append(_normalize_loaded_report(entry, idx))
+                    raw_cases = payload.get("triage_cases")
+                    if isinstance(raw_cases, list):
+                        for idx, entry in enumerate(raw_cases, start=1):
+                            if isinstance(entry, dict):
+                                loaded_cases.append(_normalize_loaded_case(entry, idx))
+            except Exception as exc:
+                logger.warning("Could not parse local JSON store %s (%s); starting clean in memory.", target_path, exc)
+                _LAST_DISK_READ_OK = False
+                loaded_reports = []
+                loaded_cases = []
+
+        if not any(_safe_int(c.get("id")) == 1 for c in loaded_cases):
+            loaded_cases.insert(0, _build_demo_triage_case())
+
+        _SCAM_REPORTS = loaded_reports
+        _TRIAGE_CASES = loaded_cases
+        _STORE_PATH = target_path
+        _NEXT_REPORT_ID = max((_safe_int(r.get("id")) for r in _SCAM_REPORTS), default=0) + 1
+        _NEXT_CASE_ID = max((_safe_int(c.get("id")) for c in _TRIAGE_CASES), default=0) + 1
+        _STORE_INITIALIZED = True
+        _persist_store_locked()
+
+
+def reset_store() -> None:
+    """Clear cached in-memory store so path changes or tests reload cleanly."""
+    global _STORE_INITIALIZED, _STORE_PATH, _LAST_DISK_READ_OK, _LAST_DISK_WRITE_OK
+    global _SCAM_REPORTS, _TRIAGE_CASES, _NEXT_REPORT_ID, _NEXT_CASE_ID
+    with _STORE_LOCK:
+        _STORE_INITIALIZED = False
+        _STORE_PATH = None
+        _LAST_DISK_READ_OK = True
+        _LAST_DISK_WRITE_OK = True
+        _SCAM_REPORTS = []
+        _TRIAGE_CASES = []
+        _NEXT_REPORT_ID = 1
+        _NEXT_CASE_ID = 1
+
+
+def init_db() -> None:
+    """Initialize local JSON + in-memory storage cleanly with 0 demo scam_reports rows."""
+    with _STORE_LOCK:
+        _ensure_store()
+        if not any(_safe_int(c.get("id")) == 1 for c in _TRIAGE_CASES):
+            _TRIAGE_CASES.insert(0, _build_demo_triage_case())
+            _persist_store_locked()
+
+
+def get_storage_backend_info() -> dict[str, Any]:
+    """Report active lightweight storage mode cleanly without external database dependencies."""
+    _ensure_store()
+    return {
+        "engine": "json_memory",
+        "persistent_file": bool(_LAST_DISK_WRITE_OK),
+        "requires_external_db": False,
+    }
 
 
 def _format_utc_timestamp(country: str | None = None) -> str:
@@ -401,7 +552,6 @@ def resolve_structured_location(
     raw_area = str(fallback_area or "").strip()
     raw_vill = str(village_ward or "").strip()
 
-    # Check city preset first if country isn't explicitly fixed
     city_probe = (raw_city or raw_blk or raw_area).lower()
     if city_probe in GLOBAL_CITY_COORDINATES and (not raw_country or raw_country.lower() == "global"):
         preset_country, preset_region, _, _ = GLOBAL_CITY_COORDINATES[city_probe]
@@ -431,7 +581,6 @@ def resolve_structured_location(
 
     canon_country = normalize_country(raw_country) if raw_country else "Global"
     if canon_country == "Global" and (raw_region or raw_city or raw_dist or raw_area):
-        # Check if area/region directly names a known country
         area_as_country = normalize_country(raw_area)
         if area_as_country in GLOBAL_COUNTRY_CENTERS and area_as_country != "Global":
             canon_country = area_as_country
@@ -485,163 +634,6 @@ def get_area_coordinates(
 
 
 # ---------------------------------------------------------------------------
-# Schema Initialization & Idempotent Migrations (PostgreSQL + SQLite)
-# ---------------------------------------------------------------------------
-
-def init_db() -> None:
-    """Create tables cleanly if missing on Postgres or SQLite without wiping user data."""
-    engine, is_pg = _get_engine_and_dialect()
-    id_col = "SERIAL PRIMARY KEY" if is_pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
-    float_col = "DOUBLE PRECISION" if is_pg else "REAL"
-
-    with engine.begin() as conn:
-        conn.execute(
-            text(
-                f"""
-                CREATE TABLE IF NOT EXISTS scam_reports (
-                    id {id_col},
-                    input_text TEXT NOT NULL,
-                    risk_score INTEGER NOT NULL,
-                    risk_level TEXT NOT NULL,
-                    scam_type TEXT NOT NULL,
-                    ward_area TEXT NOT NULL,
-                    country TEXT NOT NULL DEFAULT 'Global',
-                    region TEXT NOT NULL DEFAULT '',
-                    city TEXT NOT NULL DEFAULT '',
-                    language TEXT NOT NULL DEFAULT 'en',
-                    district TEXT NOT NULL DEFAULT '',
-                    block TEXT NOT NULL DEFAULT '',
-                    village_ward TEXT NOT NULL DEFAULT '',
-                    latitude {float_col} NOT NULL,
-                    longitude {float_col} NOT NULL,
-                    timestamp TEXT NOT NULL,
-                    source_type TEXT NOT NULL DEFAULT 'BASELINE_ARCHIVE',
-                    resolved_ip TEXT DEFAULT NULL
-                )
-                """
-            )
-        )
-
-        conn.execute(
-            text(
-                f"""
-                CREATE TABLE IF NOT EXISTS triage_cases (
-                    id {id_col},
-                    victim_name TEXT NOT NULL,
-                    victim_phone TEXT NOT NULL,
-                    extracted_utr TEXT NOT NULL,
-                    scammer_upi TEXT NOT NULL,
-                    total_amount {float_col} NOT NULL,
-                    bank_name TEXT NOT NULL,
-                    incident_summary TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    country TEXT NOT NULL DEFAULT 'India',
-                    language TEXT NOT NULL DEFAULT 'en',
-                    currency TEXT NOT NULL DEFAULT 'INR',
-                    transaction_timestamps TEXT NOT NULL DEFAULT '',
-                    incident_summary_native TEXT NOT NULL DEFAULT ''
-                )
-                """
-            )
-        )
-
-        # Non-destructive schema evolution for pre-existing tables
-        scam_new_cols = {
-            "source_type": "TEXT NOT NULL DEFAULT 'BASELINE_ARCHIVE'",
-            "resolved_ip": "TEXT DEFAULT NULL",
-            "district": "TEXT NOT NULL DEFAULT ''",
-            "block": "TEXT NOT NULL DEFAULT ''",
-            "village_ward": "TEXT NOT NULL DEFAULT ''",
-            "country": "TEXT NOT NULL DEFAULT 'Global'",
-            "region": "TEXT NOT NULL DEFAULT ''",
-            "city": "TEXT NOT NULL DEFAULT ''",
-            "language": "TEXT NOT NULL DEFAULT 'en'",
-        }
-        triage_new_cols = {
-            "country": "TEXT NOT NULL DEFAULT 'India'",
-            "language": "TEXT NOT NULL DEFAULT 'en'",
-            "currency": "TEXT NOT NULL DEFAULT 'INR'",
-            "transaction_timestamps": "TEXT NOT NULL DEFAULT ''",
-            "incident_summary_native": "TEXT NOT NULL DEFAULT ''",
-        }
-
-        if is_pg:
-            for col_name, col_def in scam_new_cols.items():
-                conn.execute(text(f"ALTER TABLE scam_reports ADD COLUMN IF NOT EXISTS {col_name} {col_def}"))
-            for col_name, col_def in triage_new_cols.items():
-                conn.execute(text(f"ALTER TABLE triage_cases ADD COLUMN IF NOT EXISTS {col_name} {col_def}"))
-        else:
-            existing_scam = {r._mapping["name"] for r in conn.execute(text("PRAGMA table_info(scam_reports)")).fetchall()}
-            for col_name, col_def in scam_new_cols.items():
-                if col_name not in existing_scam:
-                    conn.execute(text(f"ALTER TABLE scam_reports ADD COLUMN {col_name} {col_def}"))
-
-            existing_triage = {r._mapping["name"] for r in conn.execute(text("PRAGMA table_info(triage_cases)")).fetchall()}
-            for col_name, col_def in triage_new_cols.items():
-                if col_name not in existing_triage:
-                    conn.execute(text(f"ALTER TABLE triage_cases ADD COLUMN {col_name} {col_def}"))
-
-        _seed_demo_triage_case(conn, is_pg=is_pg)
-
-
-def _seed_demo_triage_case(conn: Connection, is_pg: bool = False) -> None:
-    """Seed Case #1 idempotently with ON CONFLICT DO NOTHING so restarts never duplicate or wipe user data."""
-    created_at = datetime.now(IST_TZ).strftime("%Y-%m-%d %H:%M:%S IST")
-    conn.execute(
-        text(
-            """
-            INSERT INTO triage_cases
-                (id, victim_name, victim_phone, extracted_utr, scammer_upi,
-                 total_amount, bank_name, incident_summary, created_at,
-                 country, language, currency, transaction_timestamps, incident_summary_native)
-            VALUES
-                (:id, :victim_name, :victim_phone, :extracted_utr, :scammer_upi,
-                 :total_amount, :bank_name, :incident_summary, :created_at,
-                 :country, :language, :currency, :transaction_timestamps, :incident_summary_native)
-            ON CONFLICT (id) DO NOTHING
-            """
-        ),
-        {
-            "id": 1,
-            "victim_name": "Ramesh Chandra Behera",
-            "victim_phone": "9437128490",
-            "extracted_utr": "432819402815, 432819408841",
-            "scammer_upi": "echallan.odisha@ybl, cbi.verify09@okaxis",
-            "total_amount": 48500.0,
-            "bank_name": "State Bank of India (Athagarh Main Branch)",
-            "incident_summary": (
-                "Golden-Hour UPI fraud complaint reported from Athagarh Division. "
-                "Victim received a fraudulent OD-RTO e-Challan APK trap followed by an impersonation call, "
-                "resulting in two rapid UPI transfers totaling Rs. 48,500.00 to suspect handles "
-                "echallan.odisha@ybl and cbi.verify09@okaxis. Immediate Section 1930 NCRP freeze "
-                "and downstream Layer-2 lien marking requested."
-            ),
-            "created_at": created_at,
-            "country": "India",
-            "language": "or",
-            "currency": "INR",
-            "transaction_timestamps": "",
-            "incident_summary_native": "",
-        },
-    )
-    if is_pg:
-        conn.execute(
-            text(
-                "SELECT setval(pg_get_serial_sequence('triage_cases', 'id'), COALESCE((SELECT MAX(id) FROM triage_cases), 1), true)"
-            )
-        )
-
-
-def _insert_and_get_id(conn: Connection, is_pg: bool, sql_base: str, params: dict[str, Any]) -> int:
-    """Execute an INSERT statement and reliably return generated primary-key id on Postgres and SQLite."""
-    if is_pg:
-        row = conn.execute(text(f"{sql_base} RETURNING id"), params).fetchone()
-        return int(row._mapping["id"]) if row else 0
-    res = conn.execute(text(sql_base), params)
-    return int(res.lastrowid or 0)
-
-
-# ---------------------------------------------------------------------------
 # CRUD Operations: Scam Reports, Heatmap, Cases & Graph
 # ---------------------------------------------------------------------------
 
@@ -657,29 +649,24 @@ def load_demo_scam_reports() -> dict[str, Any]:
 
 def purge_demo_records(wipe_all: bool = False) -> dict[str, int]:
     """Delete dummy/non-live records (or wipe all scam_reports when wipe_all=True)."""
-    with get_db() as conn:
+    global _SCAM_REPORTS
+    _ensure_store()
+    with _STORE_LOCK:
+        before_count = len(_SCAM_REPORTS)
         if wipe_all:
-            cur = conn.execute(text("DELETE FROM scam_reports"))
+            _SCAM_REPORTS = []
         else:
-            cur = conn.execute(text("DELETE FROM scam_reports WHERE source_type != 'LIVE_FIELD'"))
-        purged_count = int(cur.rowcount or 0)
-        counts = conn.execute(
-            text(
-                """
-                SELECT
-                    COUNT(*) AS total_reports,
-                    SUM(CASE WHEN source_type = 'LIVE_FIELD' THEN 1 ELSE 0 END) AS live_count,
-                    SUM(CASE WHEN source_type != 'LIVE_FIELD' THEN 1 ELSE 0 END) AS demo_count
-                FROM scam_reports
-                """
-            )
-        ).fetchone()
-    m = counts._mapping if counts else {}
+            _SCAM_REPORTS = [r for r in _SCAM_REPORTS if r.get("source_type") == "LIVE_FIELD"]
+        purged_count = before_count - len(_SCAM_REPORTS)
+        live_count = sum(1 for r in _SCAM_REPORTS if r.get("source_type") == "LIVE_FIELD")
+        demo_count = sum(1 for r in _SCAM_REPORTS if r.get("source_type") != "LIVE_FIELD")
+        _persist_store_locked()
+        remaining = len(_SCAM_REPORTS)
     return {
         "purged_count": purged_count,
-        "remaining_count": int(m.get("total_reports") or 0),
-        "live_count": int(m.get("live_count") or 0),
-        "demo_remaining_count": int(m.get("demo_count") or 0),
+        "remaining_count": remaining,
+        "live_count": live_count,
+        "demo_remaining_count": demo_count,
     }
 
 
@@ -701,7 +688,10 @@ def insert_scam_report(
     city: str | None = None,
     language: str = "en",
 ) -> dict[str, Any]:
-    """Persist a global or local scam scan report with clean timezone clarity."""
+    """Persist a global or local scam scan report in memory + optional local JSON."""
+    global _NEXT_REPORT_ID
+    _ensure_store()
+
     resolved_country, resolved_region, resolved_city, resolved_dist, resolved_blk, resolved_vill, compat_area = (
         resolve_structured_location(
             district=district,
@@ -730,85 +720,75 @@ def insert_scam_report(
     resolved_source = source_type if source_type in allowed_sources else "LIVE_FIELD"
     resolved_lang = (language or "en").strip().lower()[:10] or "en"
 
-    _, is_pg = _get_engine_and_dialect()
-    sql = """
-        INSERT INTO scam_reports
-            (input_text, risk_score, risk_level, scam_type, ward_area,
-             country, region, city, language,
-             district, block, village_ward, latitude, longitude, timestamp, source_type, resolved_ip)
-        VALUES
-            (:input_text, :risk_score, :risk_level, :scam_type, :ward_area,
-             :country, :region, :city, :language,
-             :district, :block, :village_ward, :latitude, :longitude, :timestamp, :source_type, :resolved_ip)
-    """
-    params = {
-        "input_text": input_text,
-        "risk_score": int(risk_score),
-        "risk_level": risk_level,
-        "scam_type": scam_type,
-        "ward_area": canonical_area,
-        "country": resolved_country,
-        "region": resolved_region,
-        "city": resolved_city,
-        "language": resolved_lang,
-        "district": resolved_dist,
-        "block": resolved_blk,
-        "village_ward": resolved_vill,
-        "latitude": lat,
-        "longitude": lon,
-        "timestamp": ts,
-        "source_type": resolved_source,
-        "resolved_ip": resolved_ip,
-    }
-    with get_db() as conn:
-        new_id = _insert_and_get_id(conn, is_pg, sql, params)
-
-    return {
-        "id": new_id,
-        **params,
-    }
+    with _STORE_LOCK:
+        new_id = _NEXT_REPORT_ID
+        _NEXT_REPORT_ID += 1
+        record: dict[str, Any] = {
+            "id": new_id,
+            "input_text": str(input_text),
+            "risk_score": int(risk_score),
+            "risk_level": str(risk_level),
+            "scam_type": str(scam_type),
+            "ward_area": canonical_area,
+            "country": resolved_country,
+            "region": resolved_region,
+            "city": resolved_city,
+            "language": resolved_lang,
+            "district": resolved_dist,
+            "block": resolved_blk,
+            "village_ward": resolved_vill,
+            "latitude": lat,
+            "longitude": lon,
+            "timestamp": ts,
+            "source_type": resolved_source,
+            "resolved_ip": resolved_ip,
+        }
+        _SCAM_REPORTS.append(record)
+        _persist_store_locked()
+        return dict(record)
 
 
 def get_scam_report(report_id: int) -> dict[str, Any] | None:
     """Retrieve a single scan report by ID."""
-    with get_db() as conn:
-        row = conn.execute(
-            text(
-                """
-                SELECT id, input_text, risk_score, risk_level, scam_type, ward_area,
-                       country, region, city, language, district, block, village_ward,
-                       latitude, longitude, timestamp, source_type, resolved_ip
-                FROM scam_reports
-                WHERE id = :id
-                """
-            ),
-            {"id": report_id},
-        ).fetchone()
-    return dict(row._mapping) if row else None
+    _ensure_store()
+    target_id = _safe_int(report_id, -1)
+    with _STORE_LOCK:
+        for row in _SCAM_REPORTS:
+            if _safe_int(row.get("id")) == target_id:
+                return dict(row)
+    return None
 
 
 def purge_baseline_archive() -> int:
     """Delete all BASELINE_ARCHIVE seeded rows so only live field scans remain."""
-    with get_db() as conn:
-        cur = conn.execute(text("DELETE FROM scam_reports WHERE source_type = 'BASELINE_ARCHIVE'"))
-        return int(cur.rowcount or 0)
+    global _SCAM_REPORTS
+    _ensure_store()
+    with _STORE_LOCK:
+        before = len(_SCAM_REPORTS)
+        _SCAM_REPORTS = [r for r in _SCAM_REPORTS if r.get("source_type") != "BASELINE_ARCHIVE"]
+        deleted = before - len(_SCAM_REPORTS)
+        if deleted > 0:
+            _persist_store_locked()
+        return deleted
 
 
 def insert_live_threat_feeds(entries: list[dict[str, Any]]) -> int:
-    """Deduplicate and persist live threat feed URLs cleanly across Postgres & SQLite."""
+    """Deduplicate and persist live threat feed URLs into local JSON/memory store."""
+    global _NEXT_REPORT_ID
     if not entries:
         return 0
+    _ensure_store()
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-    inserted = 0
-    with get_db() as conn:
-        existing_rows = conn.execute(
-            text("SELECT input_text FROM scam_reports WHERE source_type = 'LIVE_THREAT_FEED'")
-        ).fetchall()
-        existing = {r._mapping["input_text"] for r in existing_rows}
 
-        rows_to_add: list[dict[str, Any]] = []
+    with _STORE_LOCK:
+        existing = {
+            str(r.get("input_text") or "")
+            for r in _SCAM_REPORTS
+            if r.get("source_type") == "LIVE_THREAT_FEED"
+        }
+        inserted = 0
         for entry in entries:
-            url_text = str(entry["input_text"]).strip()
+            url_text = str(entry.get("input_text") or "").strip()
             if not url_text or url_text in existing:
                 continue
             existing.add(url_text)
@@ -827,10 +807,13 @@ def insert_live_threat_feeds(entries: list[dict[str, Any]]) -> int:
             lon = entry.get("longitude")
             if lat is None or lon is None:
                 lat, lon = get_area_coordinates(area, jitter=True, district=rdist, country=rc, city=rcity)
-            rows_to_add.append(
+            new_id = _NEXT_REPORT_ID
+            _NEXT_REPORT_ID += 1
+            _SCAM_REPORTS.append(
                 {
+                    "id": new_id,
                     "input_text": url_text,
-                    "risk_score": int(entry.get("risk_score", 93)),
+                    "risk_score": _safe_int(entry.get("risk_score"), 93),
                     "risk_level": "HIGH_RISK",
                     "scam_type": str(entry.get("scam_type", "Live Global Phishing Feed")),
                     "ward_area": area,
@@ -841,31 +824,17 @@ def insert_live_threat_feeds(entries: list[dict[str, Any]]) -> int:
                     "district": rdist,
                     "block": rblk,
                     "village_ward": rvill,
-                    "latitude": float(lat),
-                    "longitude": float(lon),
+                    "latitude": _safe_float(lat, 20.0),
+                    "longitude": _safe_float(lon, 10.0),
                     "timestamp": ts,
                     "source_type": "LIVE_THREAT_FEED",
                     "resolved_ip": entry.get("resolved_ip"),
                 }
             )
-        if rows_to_add:
-            conn.execute(
-                text(
-                    """
-                    INSERT INTO scam_reports
-                        (input_text, risk_score, risk_level, scam_type, ward_area,
-                         country, region, city, language,
-                         district, block, village_ward, latitude, longitude, timestamp, source_type, resolved_ip)
-                    VALUES
-                        (:input_text, :risk_score, :risk_level, :scam_type, :ward_area,
-                         :country, :region, :city, :language,
-                         :district, :block, :village_ward, :latitude, :longitude, :timestamp, :source_type, :resolved_ip)
-                    """
-                ),
-                rows_to_add,
-            )
-            inserted = len(rows_to_add)
-    return inserted
+            inserted += 1
+        if inserted > 0:
+            _persist_store_locked()
+        return inserted
 
 
 def get_heatmap_data(
@@ -875,6 +844,7 @@ def get_heatmap_data(
     country_filter: str | None = None,
 ) -> dict[str, Any]:
     """Fetch scam reports and worldwide country/region/city/district aggregations."""
+    _ensure_store()
     resolved_filter = (
         source_filter if source_filter in {"LIVE_FIELD", "BASELINE_ARCHIVE", "LIVE_THREAT_FEED"} else None
     )
@@ -889,270 +859,188 @@ def get_heatmap_data(
         else None
     )
 
-    params = {
-        "src": resolved_filter,
-        "dist": resolved_district,
-        "cntry": resolved_country,
-        "limit": limit,
-    }
-    where_clause = """
-        WHERE (:src IS NULL OR source_type = :src)
-          AND (:dist IS NULL OR LOWER(district) = LOWER(:dist) OR LOWER(region) = LOWER(:dist))
-          AND (:cntry IS NULL OR LOWER(country) = LOWER(:cntry))
-    """
+    with _STORE_LOCK:
+        all_rows = [dict(r) for r in _SCAM_REPORTS]
 
-    with get_db() as conn:
-        reports_rows = conn.execute(
-            text(
-                f"""
-                SELECT id, input_text, risk_score, risk_level, scam_type,
-                       ward_area, country, region, city, language,
-                       district, block, village_ward,
-                       latitude, longitude, timestamp, source_type
-                FROM scam_reports
-                {where_clause}
-                ORDER BY id DESC
-                LIMIT :limit
-                """
-            ),
-            params,
-        ).fetchall()
+    live_count = sum(1 for r in all_rows if r.get("source_type") == "LIVE_FIELD")
+    baseline_count = sum(1 for r in all_rows if r.get("source_type") == "BASELINE_ARCHIVE")
+    live_feed_count = sum(1 for r in all_rows if r.get("source_type") == "LIVE_THREAT_FEED")
 
-        area_rows = conn.execute(
-            text(
-                f"""
-                SELECT
-                    ward_area,
-                    country,
-                    district,
-                    COUNT(*) AS total_count,
-                    SUM(CASE WHEN risk_level = 'HIGH_RISK' THEN 1 ELSE 0 END) AS high_risk_count,
-                    SUM(CASE WHEN risk_level = 'SUSPICIOUS' THEN 1 ELSE 0 END) AS suspicious_count,
-                    SUM(CASE WHEN risk_level = 'SAFE' THEN 1 ELSE 0 END) AS safe_count,
-                    AVG(risk_score) AS avg_risk_score,
-                    AVG(latitude) AS avg_lat,
-                    AVG(longitude) AS avg_lon
-                FROM scam_reports
-                {where_clause}
-                GROUP BY ward_area, country, district
-                ORDER BY total_count DESC
-                """
-            ),
-            params,
-        ).fetchall()
+    filtered: list[dict[str, Any]] = []
+    for r in all_rows:
+        if resolved_filter and r.get("source_type") != resolved_filter:
+            continue
+        if resolved_district:
+            d_low = str(r.get("district") or "").strip().lower()
+            reg_low = str(r.get("region") or "").strip().lower()
+            if resolved_district.lower() not in {d_low, reg_low}:
+                continue
+        if resolved_country:
+            c_low = str(r.get("country") or "").strip().lower()
+            if c_low != resolved_country.lower():
+                continue
+        filtered.append(r)
 
-        country_rows = conn.execute(
-            text(
-                f"""
-                SELECT
-                    country,
-                    COUNT(*) AS total_count,
-                    SUM(CASE WHEN risk_level = 'HIGH_RISK' THEN 1 ELSE 0 END) AS high_risk_count,
-                    AVG(latitude) AS avg_lat,
-                    AVG(longitude) AS avg_lon
-                FROM scam_reports
-                {where_clause}
-                GROUP BY country
-                ORDER BY total_count DESC
-                """
-            ),
-            params,
-        ).fetchall()
+    filtered_desc = sorted(filtered, key=lambda item: _safe_int(item.get("id")), reverse=True)
+    reports = [
+        {
+            "id": _safe_int(r.get("id")),
+            "input_text": str(r.get("input_text") or ""),
+            "risk_score": _safe_int(r.get("risk_score")),
+            "risk_level": str(r.get("risk_level") or "SAFE"),
+            "scam_type": str(r.get("scam_type") or "Suspicious Activity"),
+            "ward_area": str(r.get("ward_area") or "Global"),
+            "country": str(r.get("country") or "Global"),
+            "region": str(r.get("region") or ""),
+            "city": str(r.get("city") or ""),
+            "language": str(r.get("language") or "en"),
+            "district": str(r.get("district") or ""),
+            "block": str(r.get("block") or ""),
+            "village_ward": str(r.get("village_ward") or ""),
+            "latitude": _safe_float(r.get("latitude"), 20.0),
+            "longitude": _safe_float(r.get("longitude"), 10.0),
+            "timestamp": str(r.get("timestamp") or ""),
+            "source_type": str(r.get("source_type") or "LIVE_FIELD"),
+        }
+        for r in filtered_desc[:limit]
+    ]
 
-        district_rows = conn.execute(
-            text(
-                f"""
-                SELECT
-                    country,
-                    district,
-                    COUNT(*) AS total_count,
-                    SUM(CASE WHEN risk_level = 'HIGH_RISK' THEN 1 ELSE 0 END) AS high_risk_count,
-                    AVG(latitude) AS avg_lat,
-                    AVG(longitude) AS avg_lon
-                FROM scam_reports
-                {where_clause}
-                  AND district IS NOT NULL AND TRIM(district) != ''
-                GROUP BY country, district
-                ORDER BY total_count DESC
-                """
-            ),
-            params,
-        ).fetchall()
+    area_buckets: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
+    country_buckets: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    district_buckets: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    block_buckets: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
+    village_buckets: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
+    scam_type_counter: Counter[str] = Counter()
 
-        block_rows = conn.execute(
-            text(
-                f"""
-                SELECT
-                    country,
-                    district,
-                    block,
-                    COUNT(*) AS total_count,
-                    SUM(CASE WHEN risk_level = 'HIGH_RISK' THEN 1 ELSE 0 END) AS high_risk_count,
-                    AVG(latitude) AS avg_lat,
-                    AVG(longitude) AS avg_lon
-                FROM scam_reports
-                {where_clause}
-                  AND block IS NOT NULL AND TRIM(block) != ''
-                GROUP BY country, district, block
-                ORDER BY total_count DESC
-                LIMIT 25
-                """
-            ),
-            params,
-        ).fetchall()
+    high_risk_total = 0
+    suspicious_total = 0
+    safe_total = 0
 
-        village_rows = conn.execute(
-            text(
-                f"""
-                SELECT
-                    district,
-                    block,
-                    village_ward,
-                    COUNT(*) AS total_count,
-                    SUM(CASE WHEN risk_level = 'HIGH_RISK' THEN 1 ELSE 0 END) AS high_risk_count,
-                    AVG(latitude) AS avg_lat,
-                    AVG(longitude) AS avg_lon
-                FROM scam_reports
-                {where_clause}
-                  AND village_ward IS NOT NULL AND TRIM(village_ward) != ''
-                GROUP BY district, block, village_ward
-                ORDER BY total_count DESC
-                LIMIT 20
-                """
-            ),
-            params,
-        ).fetchall()
+    for r in filtered:
+        rlevel = str(r.get("risk_level") or "")
+        if rlevel == "HIGH_RISK":
+            high_risk_total += 1
+        elif rlevel == "SUSPICIOUS":
+            suspicious_total += 1
+        elif rlevel == "SAFE":
+            safe_total += 1
 
-        scam_type_rows = conn.execute(
-            text(
-                f"""
-                SELECT scam_type, COUNT(*) AS count
-                FROM scam_reports
-                {where_clause}
-                  AND risk_level != 'SAFE'
-                GROUP BY scam_type
-                ORDER BY count DESC
-                LIMIT 10
-                """
-            ),
-            params,
-        ).fetchall()
+        if rlevel != "SAFE":
+            stype = str(r.get("scam_type") or "Suspicious Activity")
+            scam_type_counter[stype] += 1
 
-        totals = conn.execute(
-            text(
-                f"""
-                SELECT
-                    COUNT(*) AS total_reports,
-                    SUM(CASE WHEN risk_level = 'HIGH_RISK' THEN 1 ELSE 0 END) AS high_risk_total,
-                    SUM(CASE WHEN risk_level = 'SUSPICIOUS' THEN 1 ELSE 0 END) AS suspicious_total,
-                    SUM(CASE WHEN risk_level = 'SAFE' THEN 1 ELSE 0 END) AS safe_total
-                FROM scam_reports
-                {where_clause}
-                """
-            ),
-            params,
-        ).fetchone()
+        ward = str(r.get("ward_area") or "Global")
+        cntry = str(r.get("country") or "Global")
+        dist = str(r.get("district") or "").strip()
+        blk = str(r.get("block") or "").strip()
+        vill = str(r.get("village_ward") or "").strip()
 
-        source_totals = conn.execute(
-            text(
-                """
-                SELECT
-                    SUM(CASE WHEN source_type = 'LIVE_FIELD' THEN 1 ELSE 0 END) AS live_count,
-                    SUM(CASE WHEN source_type = 'BASELINE_ARCHIVE' THEN 1 ELSE 0 END) AS baseline_count,
-                    SUM(CASE WHEN source_type = 'LIVE_THREAT_FEED' THEN 1 ELSE 0 END) AS live_feed_count
-                FROM scam_reports
-                """
-            )
-        ).fetchone()
+        area_buckets[(ward, cntry, str(r.get("district") or ""))].append(r)
+        country_buckets[cntry].append(r)
+        if dist:
+            district_buckets[(cntry, dist)].append(r)
+        if blk:
+            block_buckets[(cntry, dist, blk)].append(r)
+        if vill:
+            village_buckets[(dist, blk, vill)].append(r)
 
-    reports = [dict(r._mapping) for r in reports_rows]
+    area_rows_sorted = sorted(area_buckets.items(), key=lambda kv: len(kv[1]), reverse=True)
     area_counts: dict[str, dict[str, Any]] = {}
-    for row_obj in area_rows:
-        row = row_obj._mapping
-        area_name = row["ward_area"]
-        center_lat = round(float(row["avg_lat"] or 20.0), 6)
-        center_lon = round(float(row["avg_lon"] or 10.0), 6)
+    for (area_name, cntry, dist), items in area_rows_sorted:
+        total_cnt = len(items)
+        avg_score = sum(_safe_float(x.get("risk_score")) for x in items) / total_cnt
+        avg_lat = sum(_safe_float(x.get("latitude"), 20.0) for x in items) / total_cnt
+        avg_lon = sum(_safe_float(x.get("longitude"), 10.0) for x in items) / total_cnt
         area_counts[area_name] = {
             "ward_area": area_name,
-            "country": row["country"],
-            "district": row["district"],
-            "total": int(row["total_count"] or 0),
-            "high_risk": int(row["high_risk_count"] or 0),
-            "suspicious": int(row["suspicious_count"] or 0),
-            "safe": int(row["safe_count"] or 0),
-            "avg_risk_score": round(float(row["avg_risk_score"] or 0.0), 1),
-            "center_lat": center_lat,
-            "center_lon": center_lon,
+            "country": cntry,
+            "district": dist,
+            "total": total_cnt,
+            "high_risk": sum(1 for x in items if x.get("risk_level") == "HIGH_RISK"),
+            "suspicious": sum(1 for x in items if x.get("risk_level") == "SUSPICIOUS"),
+            "safe": sum(1 for x in items if x.get("risk_level") == "SAFE"),
+            "avg_risk_score": round(avg_score, 1),
+            "center_lat": round(avg_lat, 6),
+            "center_lon": round(avg_lon, 6),
         }
 
-    country_counts = []
-    for r_obj in country_rows:
-        r = r_obj._mapping
-        cname = r["country"] or "Global"
+    country_counts: list[dict[str, Any]] = []
+    for cname, items in sorted(country_buckets.items(), key=lambda kv: len(kv[1]), reverse=True):
         c_def = GLOBAL_COUNTRY_CENTERS.get(cname)
+        total_cnt = len(items)
+        avg_lat = sum(_safe_float(x.get("latitude"), c_def[0] if c_def else 20.0) for x in items) / total_cnt
+        avg_lon = sum(_safe_float(x.get("longitude"), c_def[1] if c_def else 10.0) for x in items) / total_cnt
         country_counts.append(
             {
                 "country": cname,
-                "total": int(r["total_count"] or 0),
-                "high_risk": int(r["high_risk_count"] or 0),
-                "center_lat": round(float(r["avg_lat"] if r["avg_lat"] is not None else (c_def[0] if c_def else 20.0)), 6),
-                "center_lon": round(float(r["avg_lon"] if r["avg_lon"] is not None else (c_def[1] if c_def else 10.0)), 6),
+                "total": total_cnt,
+                "high_risk": sum(1 for x in items if x.get("risk_level") == "HIGH_RISK"),
+                "center_lat": round(avg_lat, 6),
+                "center_lon": round(avg_lon, 6),
             }
         )
 
-    district_counts = []
-    for r_obj in district_rows:
-        r = r_obj._mapping
-        dname = r["district"]
+    district_counts: list[dict[str, Any]] = []
+    for (cname, dname), items in sorted(district_buckets.items(), key=lambda kv: len(kv[1]), reverse=True):
         d_def = ODISHA_DISTRICT_CENTERS.get(dname)
+        total_cnt = len(items)
+        avg_lat = sum(_safe_float(x.get("latitude"), d_def[0] if d_def else 20.0) for x in items) / total_cnt
+        avg_lon = sum(_safe_float(x.get("longitude"), d_def[1] if d_def else 10.0) for x in items) / total_cnt
         district_counts.append(
             {
-                "country": r["country"] or "Global",
+                "country": cname or "Global",
                 "district": dname,
-                "total": int(r["total_count"] or 0),
-                "high_risk": int(r["high_risk_count"] or 0),
-                "center_lat": round(float(r["avg_lat"] if r["avg_lat"] is not None else (d_def[0] if d_def else 20.0)), 6),
-                "center_lon": round(float(r["avg_lon"] if r["avg_lon"] is not None else (d_def[1] if d_def else 10.0)), 6),
+                "total": total_cnt,
+                "high_risk": sum(1 for x in items if x.get("risk_level") == "HIGH_RISK"),
+                "center_lat": round(avg_lat, 6),
+                "center_lon": round(avg_lon, 6),
             }
         )
 
-    block_counts = [
-        {
-            "country": r._mapping["country"] or "Global",
-            "district": r._mapping["district"],
-            "block": r._mapping["block"],
-            "total": int(r._mapping["total_count"] or 0),
-            "high_risk": int(r._mapping["high_risk_count"] or 0),
-            "center_lat": round(float(r._mapping["avg_lat"] or 20.0), 6),
-            "center_lon": round(float(r._mapping["avg_lon"] or 10.0), 6),
-        }
-        for r in block_rows
+    block_counts: list[dict[str, Any]] = []
+    for (cname, dname, bname), items in sorted(block_buckets.items(), key=lambda kv: len(kv[1]), reverse=True)[:25]:
+        total_cnt = len(items)
+        block_counts.append(
+            {
+                "country": cname or "Global",
+                "district": dname,
+                "block": bname,
+                "total": total_cnt,
+                "high_risk": sum(1 for x in items if x.get("risk_level") == "HIGH_RISK"),
+                "center_lat": round(sum(_safe_float(x.get("latitude"), 20.0) for x in items) / total_cnt, 6),
+                "center_lon": round(sum(_safe_float(x.get("longitude"), 10.0) for x in items) / total_cnt, 6),
+            }
+        )
+
+    village_counts: list[dict[str, Any]] = []
+    for (dname, bname, vname), items in sorted(village_buckets.items(), key=lambda kv: len(kv[1]), reverse=True)[:20]:
+        total_cnt = len(items)
+        village_counts.append(
+            {
+                "district": dname,
+                "block": bname,
+                "village_ward": vname,
+                "total": total_cnt,
+                "high_risk": sum(1 for x in items if x.get("risk_level") == "HIGH_RISK"),
+                "center_lat": round(sum(_safe_float(x.get("latitude"), 20.0) for x in items) / total_cnt, 6),
+                "center_lon": round(sum(_safe_float(x.get("longitude"), 10.0) for x in items) / total_cnt, 6),
+            }
+        )
+
+    top_scam_types = [
+        {"scam_type": stype, "count": cnt}
+        for stype, cnt in scam_type_counter.most_common(10)
     ]
 
-    village_counts = [
-        {
-            "district": r._mapping["district"],
-            "block": r._mapping["block"],
-            "village_ward": r._mapping["village_ward"],
-            "total": int(r._mapping["total_count"] or 0),
-            "high_risk": int(r._mapping["high_risk_count"] or 0),
-            "center_lat": round(float(r._mapping["avg_lat"] or 20.0), 6),
-            "center_lon": round(float(r._mapping["avg_lon"] or 10.0), 6),
-        }
-        for r in village_rows
-    ]
-
-    t_m = totals._mapping if totals else {}
-    s_m = source_totals._mapping if source_totals else {}
     return {
         "summary": {
-            "total_reports": int(t_m.get("total_reports") or 0),
-            "high_risk": int(t_m.get("high_risk_total") or 0),
-            "suspicious": int(t_m.get("suspicious_total") or 0),
-            "safe": int(t_m.get("safe_total") or 0),
-            "live_count": int(s_m.get("live_count") or 0),
-            "baseline_count": int(s_m.get("baseline_count") or 0),
-            "live_feed_count": int(s_m.get("live_feed_count") or 0),
+            "total_reports": len(filtered),
+            "high_risk": high_risk_total,
+            "suspicious": suspicious_total,
+            "safe": safe_total,
+            "live_count": live_count,
+            "baseline_count": baseline_count,
+            "live_feed_count": live_feed_count,
             "countries_count": len(country_counts),
         },
         "area_counts": area_counts,
@@ -1160,7 +1048,7 @@ def get_heatmap_data(
         "district_counts": district_counts,
         "block_counts": block_counts,
         "village_counts": village_counts,
-        "top_scam_types": [dict(r._mapping) for r in scam_type_rows],
+        "top_scam_types": top_scam_types,
         "reports": reports,
     }
 
@@ -1179,82 +1067,72 @@ def insert_triage_case(
     transaction_timestamps: str = "",
     incident_summary_native: str = "",
 ) -> dict[str, Any]:
-    """Persist a Golden-Hour cyber fraud triage case with timezone clarity."""
+    """Persist a Golden-Hour cyber fraud triage case in memory + optional local JSON."""
+    global _NEXT_CASE_ID
+    _ensure_store()
+
     resolved_country = normalize_country(country) if country else "Global"
     created_at = _format_utc_timestamp(resolved_country)
     resolved_lang = (language or "en").strip().lower()[:10] or "en"
     resolved_curr = (currency or "INR").strip().upper()[:8] or "INR"
-    _, is_pg = _get_engine_and_dialect()
 
-    sql = """
-        INSERT INTO triage_cases
-            (victim_name, victim_phone, extracted_utr, scammer_upi,
-             total_amount, bank_name, incident_summary, created_at,
-             country, language, currency, transaction_timestamps, incident_summary_native)
-        VALUES
-            (:victim_name, :victim_phone, :extracted_utr, :scammer_upi,
-             :total_amount, :bank_name, :incident_summary, :created_at,
-             :country, :language, :currency, :transaction_timestamps, :incident_summary_native)
-    """
-    params = {
-        "victim_name": victim_name,
-        "victim_phone": victim_phone,
-        "extracted_utr": extracted_utr,
-        "scammer_upi": scammer_upi,
-        "total_amount": float(total_amount),
-        "bank_name": bank_name,
-        "incident_summary": incident_summary,
-        "created_at": created_at,
-        "country": resolved_country,
-        "language": resolved_lang,
-        "currency": resolved_curr,
-        "transaction_timestamps": transaction_timestamps,
-        "incident_summary_native": incident_summary_native,
-    }
-    with get_db() as conn:
-        case_id = _insert_and_get_id(conn, is_pg, sql, params)
-
-    return {
-        "id": case_id,
-        **params,
-    }
+    with _STORE_LOCK:
+        case_id = _NEXT_CASE_ID
+        _NEXT_CASE_ID += 1
+        case_record: dict[str, Any] = {
+            "id": case_id,
+            "victim_name": str(victim_name),
+            "victim_phone": str(victim_phone),
+            "extracted_utr": str(extracted_utr),
+            "scammer_upi": str(scammer_upi),
+            "total_amount": float(total_amount),
+            "bank_name": str(bank_name),
+            "incident_summary": str(incident_summary),
+            "created_at": created_at,
+            "country": resolved_country,
+            "language": resolved_lang,
+            "currency": resolved_curr,
+            "transaction_timestamps": str(transaction_timestamps),
+            "incident_summary_native": str(incident_summary_native),
+        }
+        _TRIAGE_CASES.append(case_record)
+        _persist_store_locked()
+        return dict(case_record)
 
 
 def get_triage_case(case_id: int) -> dict[str, Any] | None:
     """Retrieve a single triage case by ID."""
-    with get_db() as conn:
-        row = conn.execute(
-            text(
-                """
-                SELECT id, victim_name, victim_phone, extracted_utr, scammer_upi,
-                       total_amount, bank_name, incident_summary, created_at,
-                       country, language, currency, transaction_timestamps, incident_summary_native
-                FROM triage_cases
-                WHERE id = :id
-                """
-            ),
-            {"id": case_id},
-        ).fetchone()
-    return dict(row._mapping) if row else None
+    _ensure_store()
+    target_id = _safe_int(case_id, -1)
+    with _STORE_LOCK:
+        for c in _TRIAGE_CASES:
+            if _safe_int(c.get("id")) == target_id:
+                return dict(c)
+    return None
 
 
 def list_triage_cases(limit: int = 25) -> list[dict[str, Any]]:
     """List recent triage cases for dashboard display."""
-    with get_db() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT id, victim_name, victim_phone, extracted_utr, scammer_upi,
-                       total_amount, bank_name, incident_summary, created_at,
-                       country, language, currency
-                FROM triage_cases
-                ORDER BY id DESC
-                LIMIT :limit
-                """
-            ),
-            {"limit": limit},
-        ).fetchall()
-    return [dict(r._mapping) for r in rows]
+    _ensure_store()
+    with _STORE_LOCK:
+        ordered = sorted(_TRIAGE_CASES, key=lambda c: _safe_int(c.get("id")), reverse=True)[:limit]
+        return [
+            {
+                "id": _safe_int(c.get("id")),
+                "victim_name": str(c.get("victim_name") or ""),
+                "victim_phone": str(c.get("victim_phone") or ""),
+                "extracted_utr": str(c.get("extracted_utr") or ""),
+                "scammer_upi": str(c.get("scammer_upi") or ""),
+                "total_amount": _safe_float(c.get("total_amount"), 0.0),
+                "bank_name": str(c.get("bank_name") or ""),
+                "incident_summary": str(c.get("incident_summary") or ""),
+                "created_at": str(c.get("created_at") or ""),
+                "country": str(c.get("country") or "India"),
+                "language": str(c.get("language") or "en"),
+                "currency": str(c.get("currency") or "INR"),
+            }
+            for c in ordered
+        ]
 
 
 def compute_case_verification_hash(case: dict[str, Any]) -> str:
@@ -1267,7 +1145,7 @@ def compute_case_verification_hash(case: dict[str, Any]) -> str:
             str(case.get("victim_phone", "")).strip(),
             str(case.get("extracted_utr", "")).strip(),
             str(case.get("scammer_upi", "")).strip(),
-            f"{float(case.get('total_amount') or 0.0):.2f}",
+            f"{_safe_float(case.get('total_amount'), 0.0):.2f}",
             str(case.get("bank_name", "")).strip(),
             str(case.get("created_at", "")).strip(),
         ]
@@ -1277,34 +1155,20 @@ def compute_case_verification_hash(case: dict[str, Any]) -> str:
 
 def build_network_graph(limit: int = 120) -> dict[str, Any]:
     """Build a Scam-Ring & Mule Network graph linking Locations, Scam Types, Identifiers, IPs & Cases."""
-    with get_db() as conn:
-        report_rows = conn.execute(
-            text(
-                """
-                SELECT id, input_text, risk_score, risk_level, scam_type, ward_area, country, source_type, resolved_ip
-                FROM scam_reports
-                WHERE risk_level != 'SAFE'
-                ORDER BY CASE
-                    WHEN source_type = 'LIVE_FIELD' THEN 0
-                    WHEN source_type = 'LIVE_THREAT_FEED' THEN 1
-                    ELSE 2
-                END, id DESC
-                LIMIT :limit
-                """
-            ),
-            {"limit": limit},
-        ).fetchall()
+    _ensure_store()
+    source_rank = {"LIVE_FIELD": 0, "LIVE_THREAT_FEED": 1}
 
-        case_rows = conn.execute(
-            text(
-                """
-                SELECT id, victim_name, extracted_utr, scammer_upi, total_amount, bank_name, incident_summary, country, currency
-                FROM triage_cases
-                ORDER BY id DESC
-                LIMIT 25
-                """
-            )
-        ).fetchall()
+    with _STORE_LOCK:
+        non_safe_reports = [dict(r) for r in _SCAM_REPORTS if r.get("risk_level") != "SAFE"]
+        report_rows = sorted(
+            non_safe_reports,
+            key=lambda r: (source_rank.get(str(r.get("source_type") or ""), 2), -_safe_int(r.get("id"))),
+        )[:limit]
+        case_rows = sorted(
+            [dict(c) for c in _TRIAGE_CASES],
+            key=lambda c: _safe_int(c.get("id")),
+            reverse=True,
+        )[:25]
 
     nodes: dict[str, dict[str, Any]] = {}
     edge_counts: dict[tuple[str, str, str], int] = {}
@@ -1325,23 +1189,22 @@ def build_network_graph(limit: int = 120) -> dict[str, Any]:
         key = (src, dst, kind)
         edge_counts[key] = edge_counts.get(key, 0) + 1
 
-    for row_obj in report_rows:
-        r = row_obj._mapping
-        area = r["ward_area"]
-        cntry = r["country"] or "Global"
+    for r in report_rows:
+        area = str(r.get("ward_area") or "Global")
+        cntry = str(r.get("country") or "Global")
         area_label = f"{area} ({cntry})" if cntry not in {"Global", ""} and cntry.lower() not in area.lower() else area
-        scam_type = r["scam_type"]
+        scam_type = str(r.get("scam_type") or "Suspicious Activity")
         area_id = f"area:{area_label}"
         scam_id = f"scam:{scam_type}"
 
         _add_node(area_id, area_label, "area", f"Jurisdiction / Location: {area_label}", weight=2)
-        _add_node(scam_id, scam_type, "scam_type", f"Threat Vector: {scam_type} (Risk {r['risk_score']}%)", weight=2)
+        _add_node(scam_id, scam_type, "scam_type", f"Threat Vector: {scam_type} (Risk {_safe_int(r.get('risk_score'))}%)", weight=2)
         _add_edge(area_id, scam_id, "REPORTED_IN")
 
         ips_found: set[str] = set()
-        if r["resolved_ip"]:
+        if r.get("resolved_ip"):
             ips_found.add(str(r["resolved_ip"]).strip())
-        for ip_match in re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{2,5})?\b", r["input_text"] or ""):
+        for ip_match in re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{2,5})?\b", str(r.get("input_text") or "")):
             if not ip_match.startswith(("0.", "127.", "255.")):
                 ips_found.add(ip_match)
 
@@ -1350,7 +1213,7 @@ def build_network_graph(limit: int = 120) -> dict[str, Any]:
             _add_node(ip_id, ip_val, "ip", f"C2 / Phishing Server IP: {ip_val}", weight=2)
             _add_edge(scam_id, ip_id, "HOSTED_ON")
 
-        for upi_match in re.findall(r"\b[a-zA-Z0-9.\-_]{2,40}@[a-zA-Z]{2,15}\b", r["input_text"] or ""):
+        for upi_match in re.findall(r"\b[a-zA-Z0-9.\-_]{2,40}@[a-zA-Z]{2,15}\b", str(r.get("input_text") or "")):
             if upi_match.startswith("@"):
                 continue
             upi_clean = upi_match.lower()
@@ -1359,27 +1222,27 @@ def build_network_graph(limit: int = 120) -> dict[str, Any]:
             _add_edge(scam_id, upi_id, "ROUTES_TO")
             _add_edge(area_id, upi_id, "TARGETED_BY")
 
-    for c_obj in case_rows:
-        c = c_obj._mapping
-        case_id = f"case:{c['id']}"
-        amt = float(c["total_amount"] or 0.0)
-        curr = c["currency"] or "INR"
+    for c in case_rows:
+        cid = _safe_int(c.get("id"))
+        case_id = f"case:{cid}"
+        amt = _safe_float(c.get("total_amount"), 0.0)
+        curr = str(c.get("currency") or "INR")
         _add_node(
             case_id,
-            f"Case #{c['id']} ({curr} {amt:,.0f})",
+            f"Case #{cid} ({curr} {amt:,.0f})",
             "case",
-            f"Triage Case #{c['id']} | Bank: {c['bank_name']} | Ref: {c['extracted_utr']}",
+            f"Triage Case #{cid} | Bank: {c.get('bank_name', '')} | Ref: {c.get('extracted_utr', '')}",
             weight=3,
         )
 
-        summary_lower = (c["incident_summary"] or "").lower()
+        summary_lower = str(c.get("incident_summary") or "").lower()
         for node_key, node_data in list(nodes.items()):
             if node_data["group"] == "scam_type":
                 tokens = [t.lower() for t in node_data["label"].split() if len(t) >= 3]
                 if any(tok in summary_lower for tok in tokens[:2]):
                     _add_edge(case_id, node_key, "INVOLVES")
 
-        for raw_upi in str(c["scammer_upi"] or "").split(","):
+        for raw_upi in str(c.get("scammer_upi") or "").split(","):
             upi_clean = raw_upi.strip()
             if not upi_clean or "pending" in upi_clean.lower() or "not clearly" in upi_clean.lower():
                 continue

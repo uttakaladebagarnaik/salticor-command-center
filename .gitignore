@@ -2,11 +2,12 @@
 .env
 .env.local
 
-# Local SQLite Database (auto-created cleanly with 0 dummy scam reports)
+# Local Storage Artifacts (auto-created cleanly with 0 dummy scam reports)
 *.db
 *.sqlite
 *.sqlite3
 salticor.db
+salticor_data.json
 
 # Python artifacts
 __pycache__/
