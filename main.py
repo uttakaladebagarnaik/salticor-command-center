@@ -3,8 +3,6 @@
 Founded by Uttakaladeba Garnaik.
 """
 
-from __future__ import annotations
-
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 import hmac
